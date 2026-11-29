@@ -742,6 +742,13 @@ src/main/java/com/forme/shop/
 - **검증**: 기존 유닛 테스트(`MemberRequestDtoPasswordLengthTest`/`MemberRequestDtoPasswordByteLengthTest`)를 새 구조에 맞게 다시 확인(14개 케이스 모두 통과, 위반이 "password" 필드 하나에만 잡히는 것까지 직접 확인). 추가로 `LocalValidatorFactoryBean`(Spring Boot가 내부적으로 쓰는 것과 동일한 어댑터)으로 실제 `@Valid` 컨트롤러 경로가 거치는 `ConstraintViolation → FieldError` 변환 단계까지 서버 기동 없이 재현해, `FieldError.getField()`가 실제로 `"password"`로 나오는지 직접 확인(`MemberRequestDtoPasswordSpringMvcMappingTest`, 2개 케이스) — 지금까지는 이 변환 단계가 수동 확인에만 의존하고 있었음(교차검증에서 발견). 배포 후 운영 환경 정상(HTTP 200), 로그에 에러 없음 확인.
 - **남는 한계(의도적으로 보류)**: `DataInitializer`의 관리자 초기 계정 생성(`ADMIN_INIT_PASSWORD`)이 이 DTO를 거치지 않고 직접 `encode()`를 호출해 여전히 이 검증의 보호를 받지 못함.
 
+### 관리자 초기 비밀번호가 72바이트를 넘으면 서버 기동 자체가 실패함 (2026.11.29)
+- **문제**: 위에서 계속 보류해온 `DataInitializer`의 한계를 실제로 확인. 관리자 계정이 아직 없는 최초 기동에서 `DataInitializer.run()`이 `ADMIN_INIT_PASSWORD` 환경변수를 `MemberRequestDto`의 `@ValidPassword` 검증 없이 바로 `passwordEncoder.encode()`에 넘긴다. 이 값이 72바이트를 넘으면 BCrypt가 `encode()` 안에서 `IllegalArgumentException`을 던지는데, 이 경로는 `CommandLineRunner`(기동 초기화)라서 `@Valid`/`GlobalExceptionHandler`의 적용 범위 밖이고, 예외가 그대로 전파돼 Spring Boot 애플리케이션 전체가 뜨지 못하고 죽는다. 운영 서버는 이미 관리자 계정이 있어 당장 트리거되진 않지만, 재배포/재설치 등으로 계정이 없는 상태에서 긴 초기 비밀번호를 설정하면 그대로 재현되는 구조적 위험이었음.
+- **해결**: `DataInitializer.run()`에서 `passwordEncoder.encode()` 호출 전에 `adminInitPassword`의 UTF-8 바이트 길이를 직접 확인해, 72바이트(`PasswordConstraintValidator.MAX_PASSWORD_BYTES`)를 넘으면 원인을 알기 어려운 BCrypt 예외 대신 어떤 환경변수를 얼마나 줄여야 하는지 명시한 `IllegalStateException`으로 먼저 실패시킨다. 상한 값은 `PasswordConstraintValidator`에 이미 있던 상수를 `public`으로 열어 그대로 참조해, 두 곳이 서로 다른 값으로 어긋날 여지를 없앴다.
+- **교차검증에서 확인한 것**: `ADMIN_INIT_PASSWORD`를 공백뿐이거나 8자 미만으로 설정하는 경우는 이번 수정(72바이트 상한)으로는 막히지 않음 — 일반 회원에게 거는 나머지 두 조건(공백뿐인 값 거부, 8자 이상)까지 똑같이 적용할지는 "기동 실패"와는 다른 성격의 문제라 사용자에게 별도로 확인 후, 이번엔 72바이트 건만 닫고 보류하기로 함.
+- **검증**: 새 유닛 테스트(`DataInitializerAdminPasswordLengthTest`, Mockito로 `MemberRepository`/`PasswordEncoder`를 모킹 — 실제 DB/서버 기동 없음)로 75바이트(한글 25자) 초기 비밀번호는 인코딩 전에 `IllegalStateException`으로 막혀 `encode()`/`save()`가 전혀 호출되지 않는 것, 정확히 72바이트는 정상적으로 계정이 생성되는 것, 관리자 계정이 이미 있으면 길이와 무관하게 이 검사 자체를 타지 않는 것 — 3개 케이스 모두 통과. 배포 후 운영 환경 정상(HTTP 200), 로그에 에러 없음 확인.
+- **남는 한계(의도적으로 보류)**: `ADMIN_INIT_PASSWORD`가 공백뿐이거나 8자 미만이어도 기동은 막히지 않음 — 일반 회원과 동일한 최소길이/공백 검증까지 관리자 초기 비밀번호에 적용할지는 사용자 확인 후 별도 작업으로 보류.
+
 ## 빌드 및 배포
 
 ```bash

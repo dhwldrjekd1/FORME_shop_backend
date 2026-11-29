@@ -14,7 +14,9 @@ public class PasswordConstraintValidator implements ConstraintValidator<ValidPas
     private static final int MIN_PASSWORD_LENGTH = 8;
 
     // BCrypt가 encode() 단계에서 이 바이트 수를 넘으면 예외를 던지는 상한.
-    private static final int MAX_PASSWORD_BYTES = 72;
+    // DataInitializer(관리자 계정 시드)도 같은 상한으로 admin.init-password를 사전 검사하므로
+    // 패키지 밖에서도 참조할 수 있게 public으로 둔다 — 두 곳이 서로 다른 값을 쓰며 틀어지는 걸 방지.
+    public static final int MAX_PASSWORD_BYTES = 72;
 
     // "공백뿐인 문자가 하나라도 있는가"를 판정하는 기준. String.trim()/isBlank()는 ASCII
     // 공백만 지우고 전각 공백(U+3000, 한국어 IME에서 흔함)·줄바꿈 없는 공백(U+00A0,
