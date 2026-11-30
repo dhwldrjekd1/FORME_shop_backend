@@ -18,15 +18,18 @@ import java.util.Optional;
 // <Member, Long> = <엔티티 타입, PK 타입>
 public interface MemberRepository extends JpaRepository<Member, Long> {
 
-    // SELECT * FROM users WHERE email = ?
-    // 로그인, 이메일 중복 체크 시 사용
-    // Optional = 결과 없을 수도 있음 (null 대신 Optional.empty() 반환)
-    Optional<Member> findByEmail(String email);
+    // 이메일 컬럼의 UNIQUE 제약과 WHERE 비교는 대소문자를 구분하는데(citext/대소문자無관
+    // collation이 아님), 로그인·중복확인은 가입 당시와 다른 대소문자(자동완성, 모바일 키보드의
+    // 첫 글자 자동 대문자화 등)로 들어와도 같은 계정으로 인식해야 한다(교차검증에서 발견 —
+    // 가입은 "User@Test.com"으로 했는데 "user@test.com"으로 로그인하면 비밀번호가 맞아도
+    // 거부되고, 그게 반복되면 LoginAttemptService 잠금까지 걸림). IgnoreCase는 Spring Data가
+    // 양쪽에 LOWER()를 적용해 비교하므로, 과거에 이미 다른 대소문자로 저장된 기존 데이터도
+    // 마이그레이션 없이 그대로 매치된다.
+    Optional<Member> findByEmailIgnoreCase(String email);
 
-    // SELECT COUNT(*) > 0 FROM users WHERE email = ?
-    // 회원가입 시 이메일 중복 여부 확인
-    // true = 이미 존재 / false = 사용 가능
-    boolean existsByEmail(String email);
+    // 회원가입 시 이메일 중복 여부 확인 — 대소문자만 다른 이메일로 재가입해 같은 사람이
+    // 계정을 두 개 갖게 되는 것을 findByEmailIgnoreCase와 동일한 기준으로 막는다.
+    boolean existsByEmailIgnoreCase(String email);
 
     // 정지/탈퇴된 회원 목록 — 서버 기동 시 TokenBlacklistInitializer가 이걸 읽어
     // 메모리 블랙리스트를 복원하는 데 사용 (재배포로 밴 기록이 풀리는 것 방지)

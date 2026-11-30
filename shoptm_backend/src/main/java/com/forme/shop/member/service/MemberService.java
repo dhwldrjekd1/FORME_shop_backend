@@ -8,7 +8,9 @@ import com.forme.shop.member.dto.MemberResponseDto;
 import com.forme.shop.member.entity.Member;  // 반드시 우리 Member 클래스 import
 import com.forme.shop.member.repository.MemberRepository;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.dao.IncorrectResultSizeDataAccessException;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.security.access.AccessDeniedException;
@@ -19,6 +21,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.LocalDateTime;
 import java.util.Map;
 
+@Slf4j
 @Service                          // 스프링 빈으로 등록, 비즈니스 로직 담당
 @RequiredArgsConstructor          // Lombok: final 필드를 생성자 주입으로 자동 처리
 @Transactional(readOnly = true)   // 기본적으로 읽기 전용 트랜잭션 (조회 성능 최적화)
@@ -32,8 +35,8 @@ public class MemberService {
     @Transactional
     public MemberResponseDto register(MemberRequestDto.Register dto) {
 
-        // 이메일 중복 체크
-        if (memberRepository.existsByEmail(dto.getEmail())) {
+        // 이메일 중복 체크 (대소문자 무시 — MemberRepository.existsByEmailIgnoreCase 참고)
+        if (memberRepository.existsByEmailIgnoreCase(dto.getEmail())) {
             throw new IllegalArgumentException("이미 사용 중인 이메일입니다.");
         }
 
@@ -134,9 +137,26 @@ public class MemberService {
     // 이메일/비밀번호/활성 여부만 확인하고 그 회원을 반환한다 — 실패하면 항상
     // IllegalArgumentException(메시지는 각 케이스별)을 던진다.
     private Member authenticate(MemberRequestDto.Login dto) {
-        // 이메일로 회원 조회
-        Member member = memberRepository.findByEmail(dto.getEmail())
-                .orElseThrow(() -> new IllegalArgumentException("이메일 또는 비밀번호가 틀렸습니다."));
+        // 이메일로 회원 조회 (대소문자 무시 — MemberRepository.findByEmailIgnoreCase 참고).
+        // email 컬럼의 DB 유니크 제약은 대소문자를 구분하므로(citext 아님), 동시에 대소문자만
+        // 다른 같은 이메일로 두 번 가입하는 레이스(TOCTOU — existsByEmailIgnoreCase 중복확인과
+        // save() 사이)가 성공하면 그 이메일로 행이 2개 남을 수 있다(교차검증에서 발견). 그
+        // 상태에선 findByEmailIgnoreCase가 단일 결과를 기대하는 Optional에 행을 2개 돌려줘
+        // IncorrectResultSizeDataAccessException을 던진다 — GlobalExceptionHandler의
+        // Exception.class 캐치올이 잡아 500은 안전하게 처리되지만, 그 메시지는 일반적인
+        // "서버 오류" 안내라 "이메일/비밀번호가 틀렸다"는 로그인 실패와 구분돼 버린다(로그인
+        // 실패 처리 흐름 — recordFailure/잠금 카운트 등 — 도 안 타게 됨). 근본 해결은 DB에
+        // LOWER(email) 유니크 인덱스를 추가하는 마이그레이션이 필요해 보류했고, 지금은 이
+        // 경우도 평소 로그인 실패와 똑같이(같은 메시지, 같은 실패 카운트 흐름) 처리되도록만
+        // 가볍게 막는다.
+        Member member;
+        try {
+            member = memberRepository.findByEmailIgnoreCase(dto.getEmail())
+                    .orElseThrow(() -> new IllegalArgumentException("이메일 또는 비밀번호가 틀렸습니다."));
+        } catch (IncorrectResultSizeDataAccessException e) {
+            log.error("이메일 '{}'에 대소문자만 다른 중복 계정이 존재해 로그인을 처리할 수 없습니다. DB 정리가 필요합니다.", dto.getEmail());
+            throw new IllegalArgumentException("이메일 또는 비밀번호가 틀렸습니다.");
+        }
 
         // 비밀번호 검증을 계정 활성 여부보다 먼저 확인한다 — 순서가 바뀌어 있으면, 비밀번호를
         // 전혀 몰라도 아무 값이나 넣어 "사용할 수 없는 계정입니다"가 뜨는지만 보고 그 이메일이

@@ -749,6 +749,13 @@ src/main/java/com/forme/shop/
 - **검증**: 새 유닛 테스트(`DataInitializerAdminPasswordLengthTest`, Mockito로 `MemberRepository`/`PasswordEncoder`를 모킹 — 실제 DB/서버 기동 없음)로 75바이트(한글 25자) 초기 비밀번호는 인코딩 전에 `IllegalStateException`으로 막혀 `encode()`/`save()`가 전혀 호출되지 않는 것, 정확히 72바이트는 정상적으로 계정이 생성되는 것, 관리자 계정이 이미 있으면 길이와 무관하게 이 검사 자체를 타지 않는 것 — 3개 케이스 모두 통과. 배포 후 운영 환경 정상(HTTP 200), 로그에 에러 없음 확인.
 - **남는 한계(의도적으로 보류)**: `ADMIN_INIT_PASSWORD`가 공백뿐이거나 8자 미만이어도 기동은 막히지 않음 — 일반 회원과 동일한 최소길이/공백 검증까지 관리자 초기 비밀번호에 적용할지는 사용자 확인 후 별도 작업으로 보류.
 
+### 이메일 대소문자를 구분해서, 가입 때와 다른 대소문자로 로그인하면 비밀번호가 맞아도 거부되고 계정이 잠길 수 있었음 (2026.11.30)
+- **문제**: `MemberService.register()`(중복확인)/`authenticate()`(로그인 조회)와 그 밑의 `MemberRepository.findByEmail`/`existsByEmail`이 이메일을 받은 그대로(trim/소문자 변환 없이) 비교했음. `email` 컬럼이 citext도 아니고 대소문자 무시 collation도 아닌 순수 `varchar`+`UNIQUE`라, "User@Test.com"으로 가입한 뒤 "user@test.com"(자동완성·모바일 키보드의 첫 글자 자동 대문자화 등으로 흔히 생기는 형태)으로 로그인하면 비밀번호가 정확해도 "이메일 또는 비밀번호가 틀렸습니다"로 거부됐고, 이게 5번 반복되면 `LoginAttemptService`가 계정을 15분간 잠가버렸음. `LoginAttemptService.normalize()`는 내부적으로 이미 `trim().toLowerCase()`를 쓰고 있어서(잠금 카운터 키 용도) 두 로직의 "같은 이메일" 기준이 서로 어긋나 있었던 것도 교차검증에서 함께 확인(다른 방향에서 버그를 찾다가 발견). 대소문자만 다른 이메일로 재가입하면 중복확인도 안 걸려 같은 사람 이메일로 계정이 2개 생길 수 있는 문제도 있었음.
+- **해결**: `MemberRepository.findByEmail`/`existsByEmail`을 Spring Data의 `findByEmailIgnoreCase`/`existsByEmailIgnoreCase`로 바꿔, `register()`의 중복확인과 `authenticate()`의 로그인 조회 둘 다 대소문자를 무시하고 비교하도록 함. `DataInitializer`의 관리자 계정 조회도 같은 메서드로 통일. 기존에 이미 저장된 데이터는 그대로 두고(DB 마이그레이션 없이) 조회 쪽만 바꿔서 과거에 다른 대소문자로 저장된 계정도 바로 매치된다.
+- **교차검증에서 확인한 것**(두 차례): ① `email` 컬럼의 유니크 제약은 그대로 대소문자를 구분하므로, 동시에 대소문자만 다른 같은 이메일로 두 번 가입하는 레이스(중복확인과 저장 사이의 TOCTOU)가 성공하면 그 이메일로 행이 2개 남을 수 있고, 그 뒤로는 `findByEmailIgnoreCase`가 단일 결과를 기대하다 `IncorrectResultSizeDataAccessException`을 던져 그 이메일은 고쳐질 때까지 로그인이 계속 깨질 수 있음 — `authenticate()`에서 이 예외를 잡아 평소 로그인 실패(같은 메시지, 같은 실패 카운트/잠금 흐름)와 동일하게 처리하도록 가볍게 막음(근본 해결인 `LOWER(email)` 유니크 인덱스/제약으로의 전환은 더 큰 스키마 변경이라 보류). ② `findByEmailIgnoreCase`/`existsByEmailIgnoreCase`는 `LOWER(email) = LOWER(?)`로 비교해 기존 `email` 유니크 btree 인덱스를 못 타 전체 스캔이 되는 것도 함께 발견 — `shoptm.sql`에 `member_email_lower_idx`(`lower(email)` 함수 기반 인덱스) 추가로 해결.
+- **검증**: 새 유닛 테스트(`MemberServiceEmailCaseTest`, `MemberRepository`/`PasswordEncoder` 등을 모킹 — 실제 DB 없음)로 가입 시 대소문자만 다른 중복 거부, 가입과 다른 대소문자로도 로그인 성공, 대소문자 중복계정 발견 시 평소 로그인 실패와 동일하게 처리 — 3개 케이스 모두 통과. `DataInitializerAdminPasswordLengthTest`도 메서드명 변경에 맞춰 함께 갱신, 기존 3개 케이스 모두 재확인. 배포 후 운영 환경 정상(HTTP 200), 로그에 에러 없음 확인.
+- **남는 한계(의도적으로 보류)**: `email` 컬럼 자체의 유니크 제약이 대소문자를 구분하는 채로 남아 있어, 동시 가입 레이스가 실제로 발생하면 대소문자만 다른 중복 계정이 생길 수 있음(위 ①). 이를 막으려면 `LOWER(email)` 기준 유니크 인덱스/제약으로 전환하는 스키마 변경이 필요해 별도 작업으로 보류.
+
 ## 빌드 및 배포
 
 ```bash

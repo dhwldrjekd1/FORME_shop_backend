@@ -28,7 +28,7 @@ public class DataInitializer implements CommandLineRunner {
     public void run(String... args) {
         // 관리자 계정이 없으면 자동 생성
         String adminEmail = "admin@forme.com";
-        if (memberRepository.findByEmail(adminEmail).isEmpty()) {
+        if (memberRepository.findByEmailIgnoreCase(adminEmail).isEmpty()) {
             // 이 경로는 MemberRequestDto.Register의 @ValidPassword(HTTP 요청 전용 검증)를 거치지
             // 않고 환경변수를 바로 인코딩한다. admin.init-password가 72바이트를 넘으면 BCrypt가
             // encode() 안에서 IllegalArgumentException을 던지는데, 여긴 @Valid/GlobalExceptionHandler의

@@ -31,7 +31,7 @@ class DataInitializerAdminPasswordLengthTest {
     void 관리자_초기_비밀번호가_72바이트를_넘으면_인코딩_전에_명확한_예외로_기동이_중단된다() throws Exception {
         MemberRepository memberRepository = mock(MemberRepository.class);
         PasswordEncoder passwordEncoder = mock(PasswordEncoder.class);
-        when(memberRepository.findByEmail("admin@forme.com")).thenReturn(Optional.empty());
+        when(memberRepository.findByEmailIgnoreCase("admin@forme.com")).thenReturn(Optional.empty());
 
         String tooLong = "가".repeat(25); // 한글 1자 = UTF-8 3바이트 → 75바이트
         DataInitializer initializer = newInitializer(memberRepository, passwordEncoder, tooLong);
@@ -45,7 +45,7 @@ class DataInitializerAdminPasswordLengthTest {
     void 관리자_초기_비밀번호가_72바이트_이하면_정상적으로_계정이_생성된다() throws Exception {
         MemberRepository memberRepository = mock(MemberRepository.class);
         PasswordEncoder passwordEncoder = mock(PasswordEncoder.class);
-        when(memberRepository.findByEmail("admin@forme.com")).thenReturn(Optional.empty());
+        when(memberRepository.findByEmailIgnoreCase("admin@forme.com")).thenReturn(Optional.empty());
         when(passwordEncoder.encode(any())).thenReturn("encoded");
 
         DataInitializer initializer = newInitializer(memberRepository, passwordEncoder, "a".repeat(72));
@@ -59,7 +59,7 @@ class DataInitializerAdminPasswordLengthTest {
     void 관리자_계정이_이미_있으면_길이와_무관하게_검사_자체를_하지_않는다() throws Exception {
         MemberRepository memberRepository = mock(MemberRepository.class);
         PasswordEncoder passwordEncoder = mock(PasswordEncoder.class);
-        when(memberRepository.findByEmail("admin@forme.com"))
+        when(memberRepository.findByEmailIgnoreCase("admin@forme.com"))
                 .thenReturn(Optional.of(mock(com.forme.shop.member.entity.Member.class)));
 
         DataInitializer initializer = newInitializer(memberRepository, passwordEncoder, "가".repeat(25));

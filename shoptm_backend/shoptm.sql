@@ -1407,6 +1407,19 @@ ALTER TABLE ONLY public.member
 
 
 --
+-- Name: member_email_lower_idx; Type: INDEX; Schema: public; Owner: postgres
+--
+-- MemberRepository.findByEmailIgnoreCase/existsByEmailIgnoreCase가 "LOWER(email) = LOWER(?)"로
+-- 비교해서, email 컬럼의 기존 유니크 btree 인덱스(member_email_key)를 쓸 수 없었다(교차검증에서
+-- 발견 — 로그인/가입 중복확인 양쪽 다 그 비교를 거침). 비교식과 정확히 같은 형태의 함수 기반
+-- 인덱스를 추가해 다시 인덱스를 타도록 한다. email 자체의 유니크 제약은 대소문자를 구분하는
+-- 그대로 남겨두고(citext 전환이나 LOWER(email) 유니크 인덱스로의 전환은 더 큰 변경이라 보류),
+-- 이 인덱스는 순수 조회 성능용으로만 추가한다.
+
+CREATE INDEX member_email_lower_idx ON public.member (lower((email)::text));
+
+
+--
 -- Name: order_items order_items_pkey; Type: CONSTRAINT; Schema: public; Owner: postgres
 --
 
