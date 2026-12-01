@@ -1407,16 +1407,24 @@ ALTER TABLE ONLY public.member
 
 
 --
--- Name: member_email_lower_idx; Type: INDEX; Schema: public; Owner: postgres
+-- Name: member_email_lower_uk; Type: INDEX; Schema: public; Owner: postgres
 --
 -- MemberRepository.findByEmailIgnoreCase/existsByEmailIgnoreCase가 "LOWER(email) = LOWER(?)"로
--- 비교해서, email 컬럼의 기존 유니크 btree 인덱스(member_email_key)를 쓸 수 없었다(교차검증에서
--- 발견 — 로그인/가입 중복확인 양쪽 다 그 비교를 거침). 비교식과 정확히 같은 형태의 함수 기반
--- 인덱스를 추가해 다시 인덱스를 타도록 한다. email 자체의 유니크 제약은 대소문자를 구분하는
--- 그대로 남겨두고(citext 전환이나 LOWER(email) 유니크 인덱스로의 전환은 더 큰 변경이라 보류),
--- 이 인덱스는 순수 조회 성능용으로만 추가한다.
+-- 비교해서, email 컬럼의 기존 유니크 btree 인덱스(member_email_key)로는 이 비교를 못 타
+-- 전체 스캔이 됐었다(교차검증에서 발견 — 로그인/가입 중복확인 양쪽 다 그 비교를 거침). 처음엔
+-- 조회 성능만을 위한 일반 인덱스(member_email_lower_idx)로 추가했는데, email 자체의 유니크
+-- 제약(member_email_key)은 여전히 대소문자를 구분해서, 대소문자만 다른 같은 이메일로 동시에
+-- 가입하는 레이스(MemberService.register()의 existsByEmailIgnoreCase 중복확인과 save() 사이
+-- TOCTOU)가 성공하면 계정이 2개 생길 수 있고, 그 뒤로는 findByEmailIgnoreCase가 행을 2개
+-- 돌려받아 IncorrectResultSizeDataAccessException으로 로그인이 계속 깨지는 문제가 있었다
+-- (MemberService.authenticate() 주석 참고). 조회 성능용 인덱스를 유니크 인덱스로 바꿔 이
+-- 레이스 자체를 DB가 막도록 한다 — 비교식이 동일하므로 인덱스는 그대로 재사용되고, email의
+-- 기존 유니크 제약(대소문자 구분)은 이제 이 인덱스가 포함하므로 중복되지만 그대로 둔다.
+--
+-- 적용 전 과거 데이터에 이미 대소문자만 다른 중복 이메일이 있으면 이 인덱스 생성이 그 중복을
+-- 가리키는 오류로 실패한다 — 그런 행이 있다면 먼저 수동으로 정리해야 한다.
 
-CREATE INDEX member_email_lower_idx ON public.member (lower((email)::text));
+CREATE UNIQUE INDEX member_email_lower_uk ON public.member (lower((email)::text));
 
 
 --

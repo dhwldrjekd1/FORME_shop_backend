@@ -756,6 +756,11 @@ src/main/java/com/forme/shop/
 - **검증**: 새 유닛 테스트(`MemberServiceEmailCaseTest`, `MemberRepository`/`PasswordEncoder` 등을 모킹 — 실제 DB 없음)로 가입 시 대소문자만 다른 중복 거부, 가입과 다른 대소문자로도 로그인 성공, 대소문자 중복계정 발견 시 평소 로그인 실패와 동일하게 처리 — 3개 케이스 모두 통과. `DataInitializerAdminPasswordLengthTest`도 메서드명 변경에 맞춰 함께 갱신, 기존 3개 케이스 모두 재확인. 배포 후 운영 환경 정상(HTTP 200), 로그에 에러 없음 확인.
 - **남는 한계(의도적으로 보류)**: `email` 컬럼 자체의 유니크 제약이 대소문자를 구분하는 채로 남아 있어, 동시 가입 레이스가 실제로 발생하면 대소문자만 다른 중복 계정이 생길 수 있음(위 ①). 이를 막으려면 `LOWER(email)` 기준 유니크 인덱스/제약으로 전환하는 스키마 변경이 필요해 별도 작업으로 보류.
 
+### 이메일 대소문자 중복 가입 레이스를 DB가 직접 막도록 전환 (2026.12.01)
+- **문제**: 위에서 보류했던 한계를 실제로 닫음. `email` 컬럼의 유니크 제약(`member_email_key`)이 그대로 대소문자를 구분해서, `findByEmailIgnoreCase`/`existsByEmailIgnoreCase`로 조회·중복확인은 대소문자를 무시하게 됐어도 동시 가입 레이스(TOCTOU) 자체는 애플리케이션 레벨에서 막을 방법이 없었음 — 성공하면 그 이메일로 행이 2개 남고, 이후 로그인마다 `IncorrectResultSizeDataAccessException`으로 계속 깨짐.
+- **해결**: 조회 성능용으로 추가했던 일반 인덱스(`member_email_lower_idx`, `lower(email)` 기준)를 유니크 인덱스(`member_email_lower_uk`)로 전환. 비교식이 동일해 조회 성능은 그대로 유지되면서, 대소문자만 다른 중복 가입 자체를 DB가 막아준다 — 레이스가 나면 `MemberService.register()`의 기존 `DataIntegrityViolationException` 캐치가 그대로 "이미 사용 중인 이메일입니다."로 안전하게 응답한다(새 예외 처리 코드 추가 없이 기존 경로가 그대로 커버함). `authenticate()`의 `IncorrectResultSizeDataAccessException` 방어 코드는 이 인덱스 적용 **이전에** 이미 대소문자만 다르게 저장됐을 수 있는 레거시 데이터를 위해 그대로 남겨둠.
+- **검증**: 적용 전 `SELECT email FROM member GROUP BY lower(email) HAVING count(*) > 1;`로 기존 데이터에 대소문자 중복이 없음을 먼저 확인(회원 3명, 중복 없음) — 있었다면 인덱스 생성 자체가 그 중복을 가리키는 오류로 실패했을 것. 운영 DB에 `CREATE UNIQUE INDEX member_email_lower_uk ON public.member (lower((email)::text));` 직접 반영 후 `\di`로 인덱스 생성 확인. Java 코드 변경은 주석 갱신뿐이라 재배포 불필요 — 배포 상태 그대로 운영 환경 정상(HTTP 200) 확인.
+
 ## 빌드 및 배포
 
 ```bash

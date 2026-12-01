@@ -138,17 +138,15 @@ public class MemberService {
     // IllegalArgumentException(메시지는 각 케이스별)을 던진다.
     private Member authenticate(MemberRequestDto.Login dto) {
         // 이메일로 회원 조회 (대소문자 무시 — MemberRepository.findByEmailIgnoreCase 참고).
-        // email 컬럼의 DB 유니크 제약은 대소문자를 구분하므로(citext 아님), 동시에 대소문자만
-        // 다른 같은 이메일로 두 번 가입하는 레이스(TOCTOU — existsByEmailIgnoreCase 중복확인과
-        // save() 사이)가 성공하면 그 이메일로 행이 2개 남을 수 있다(교차검증에서 발견). 그
-        // 상태에선 findByEmailIgnoreCase가 단일 결과를 기대하는 Optional에 행을 2개 돌려줘
-        // IncorrectResultSizeDataAccessException을 던진다 — GlobalExceptionHandler의
-        // Exception.class 캐치올이 잡아 500은 안전하게 처리되지만, 그 메시지는 일반적인
-        // "서버 오류" 안내라 "이메일/비밀번호가 틀렸다"는 로그인 실패와 구분돼 버린다(로그인
-        // 실패 처리 흐름 — recordFailure/잠금 카운트 등 — 도 안 타게 됨). 근본 해결은 DB에
-        // LOWER(email) 유니크 인덱스를 추가하는 마이그레이션이 필요해 보류했고, 지금은 이
-        // 경우도 평소 로그인 실패와 똑같이(같은 메시지, 같은 실패 카운트 흐름) 처리되도록만
-        // 가볍게 막는다.
+        // DB의 member_email_lower_uk 유니크 인덱스(shoptm.sql — LOWER(email) 기준)가 대소문자만
+        // 다른 중복 가입을 막아주므로 새로 이런 중복이 생기지는 않지만, 그 인덱스가 추가되기
+        // 전에 이미 대소문자만 다르게 저장돼 있던 레거시 데이터가 있다면 findByEmailIgnoreCase가
+        // 단일 결과를 기대하는 Optional에 행을 2개 돌려줘 IncorrectResultSizeDataAccessException을
+        // 던질 수 있다(교차검증에서 발견). GlobalExceptionHandler의 Exception.class 캐치올이
+        // 잡아 500 자체는 안전하게 처리되지만, 그 메시지는 일반적인 "서버 오류" 안내라
+        // "이메일/비밀번호가 틀렸다"는 로그인 실패와 구분돼 버린다(로그인 실패 처리 흐름 —
+        // recordFailure/잠금 카운트 등 — 도 안 타게 됨). 이 레거시 데이터 케이스도 평소 로그인
+        // 실패와 똑같이(같은 메시지, 같은 실패 카운트 흐름) 처리되도록 방어적으로 잡아둔다.
         Member member;
         try {
             member = memberRepository.findByEmailIgnoreCase(dto.getEmail())
