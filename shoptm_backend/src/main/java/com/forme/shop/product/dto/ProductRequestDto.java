@@ -17,6 +17,13 @@ public class ProductRequestDto {
     // 종류 — 교차검증에서 발견). 한 곳에만 둔다.
     public static final int MAX_PRICE = 100_000_000;
 
+    // price와 같은 이유(자릿수 실수 방지) — 사이즈별 재고 상한도 한 곳에만 둔다. 사이즈별
+    // 재고의 합계가 상품 전체 stock이 되는데(ProductService 참고), 상한이 없으면 사이즈 몇
+    // 개만 극단적으로 큰 값으로 입력해도 그 합계가 int 범위(약 21억)를 조용히 넘겨 음수
+    // 재고로 뒤집힐 수 있었다(다른 방향에서 버그를 찾다가 발견). 이 매장의 실제 재고 규모
+    // 대비 충분히 넉넉하게 잡아, 정상적인 대량 입고는 막지 않으면서 자릿수 실수만 걸러낸다.
+    public static final int MAX_STOCK = 1_000_000;
+
     // 사이즈별 재고 DTO
     @Getter @Setter
     public static class SizeStock {
@@ -24,8 +31,10 @@ public class ProductRequestDto {
 
         // 사이즈별 재고 합계가 상품 전체 stock으로 그대로 대체되므로(ProductService 참고),
         // 여기를 검증하지 않으면 Create/Update의 stock @Min(0)을 그대로 우회해 음수 재고가
-        // 저장될 수 있었음.
+        // 저장될 수 있었음. 상한(MAX_STOCK)도 같은 이유로 필요 — 사이즈 몇 개만 극단적으로
+        // 큰 값이어도 합계가 int 범위를 넘길 수 있다(MAX_STOCK 선언 주석 참고).
         @Min(value = 0, message = "재고는 0개 이상이어야 합니다.")
+        @Max(value = MAX_STOCK, message = "재고는 " + MAX_STOCK + "개 이하여야 합니다.")
         private Integer stock;  // 해당 사이즈 재고
     }
 
@@ -55,6 +64,7 @@ public class ProductRequestDto {
 
         @NotNull(message = "재고를 입력해주세요.")
         @Min(value = 0, message = "재고는 0개 이상이어야 합니다.")
+        @Max(value = MAX_STOCK, message = "재고는 " + MAX_STOCK + "개 이하여야 합니다.")
         private Integer stock;
 
         // 서버는 이 값을 읽지 않고 categoryId만 쓰지만, 프론트(AdminProducts.vue)가 여전히
@@ -113,6 +123,7 @@ public class ProductRequestDto {
         private Integer price;
 
         @Min(value = 0, message = "재고는 0개 이상이어야 합니다.")
+        @Max(value = MAX_STOCK, message = "재고는 " + MAX_STOCK + "개 이하여야 합니다.")
         private Integer stock;
 
         // Create.category와 동일한 이유로 유지 — 프론트가 수정 요청에도 이 키를 그대로 실어

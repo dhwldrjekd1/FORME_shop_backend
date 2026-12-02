@@ -53,4 +53,33 @@ class ProductRequestDtoValidationTest {
         Set<ConstraintViolation<ProductRequestDto.Update>> violations = validator.validate(dto);
         assertTrue(violations.stream().anyMatch(v -> "price".equals(v.getPropertyPath().toString())));
     }
+
+    @Test
+    void Create_재고가_상한을_넘으면_거부된다() {
+        var dto = new ProductRequestDto.Create();
+        dto.setName("테스트상품");
+        dto.setPrice(1000);
+        dto.setStock(ProductRequestDto.MAX_STOCK + 1);
+        Set<ConstraintViolation<ProductRequestDto.Create>> violations = validator.validate(dto);
+        assertTrue(violations.stream().anyMatch(v -> "stock".equals(v.getPropertyPath().toString())));
+    }
+
+    @Test
+    void Create_재고가_정확히_상한이면_통과한다() {
+        var dto = new ProductRequestDto.Create();
+        dto.setName("테스트상품");
+        dto.setPrice(1000);
+        dto.setStock(ProductRequestDto.MAX_STOCK);
+        Set<ConstraintViolation<ProductRequestDto.Create>> violations = validator.validate(dto);
+        assertTrue(violations.stream().noneMatch(v -> "stock".equals(v.getPropertyPath().toString())));
+    }
+
+    @Test
+    void SizeStock_재고가_상한을_넘으면_거부된다() {
+        var sizeStock = new ProductRequestDto.SizeStock();
+        sizeStock.setSize("M");
+        sizeStock.setStock(ProductRequestDto.MAX_STOCK + 1);
+        Set<ConstraintViolation<ProductRequestDto.SizeStock>> violations = validator.validate(sizeStock);
+        assertTrue(violations.stream().anyMatch(v -> "stock".equals(v.getPropertyPath().toString())));
+    }
 }

@@ -73,6 +73,21 @@ public class ProductService {
         }
     }
 
+    // 사이즈별 재고(ProductRequestDto.SizeStock.stock, 각각 MAX_STOCK 이하로 검증됨)를 그대로
+    // int끼리 sum()하면, 사이즈 입력 개수에 상한이 없어 각 값이 안전해도 합계는 int 범위(약
+    // 21억)를 조용히 넘겨 음수 재고로 뒤집힐 수 있다(다른 방향에서 버그를 찾다가 발견 — price
+    // 쪽 오버플로를 고치면서 쓴 PriceUtil.multiply()와 같은 이유). long으로 먼저 합산한 뒤
+    // Integer 컬럼(Product.stock)에 들어가기 직전에 범위를 확인해, 넘으면 조용히 틀린 값으로
+    // 저장하는 대신 명확히 실패시킨다.
+    private static int sumSizeStocks(List<ProductRequestDto.SizeStock> sizeStocks) {
+        long total = sizeStocks.stream()
+                .mapToLong(s -> s.getStock() != null ? s.getStock() : 0).sum();
+        if (total > Integer.MAX_VALUE) {
+            throw new IllegalArgumentException("사이즈별 재고 합계가 너무 큽니다.");
+        }
+        return (int) total;
+    }
+
     // originalPrice(할인 전 가격, 화면에 취소선으로 표시)가 실제 판매가(price)보다 낮으면
     // "할인 전 가격이 지금 가격보다 싼" 앞뒤가 안 맞는 표시가 된다. 실제 결제 금액은
     // price와 discountRate로만 계산되고 originalPrice는 순수 표시용이라 결제 사고로
@@ -285,8 +300,7 @@ public class ProductService {
                 product.getSizes().add(ps);
             }
             // 전체 재고 = 사이즈별 재고 합계
-            product.setStock(dto.getSizeStocks().stream()
-                    .mapToInt(s -> s.getStock() != null ? s.getStock() : 0).sum());
+            product.setStock(sumSizeStocks(dto.getSizeStocks()));
         }
 
         // saveAndFlush로 즉시 INSERT를 실행해, isRecommend=true로 새 상품을 만드는 것과 동시에
@@ -399,8 +413,7 @@ public class ProductService {
                             .build());
                 }
             }
-            product.setStock(dto.getSizeStocks().stream()
-                    .mapToInt(s -> s.getStock() != null ? s.getStock() : 0).sum());
+            product.setStock(sumSizeStocks(dto.getSizeStocks()));
         }
 
         // 이미지 처리

@@ -761,6 +761,11 @@ src/main/java/com/forme/shop/
 - **해결**: 조회 성능용으로 추가했던 일반 인덱스(`member_email_lower_idx`, `lower(email)` 기준)를 유니크 인덱스(`member_email_lower_uk`)로 전환. 비교식이 동일해 조회 성능은 그대로 유지되면서, 대소문자만 다른 중복 가입 자체를 DB가 막아준다 — 레이스가 나면 `MemberService.register()`의 기존 `DataIntegrityViolationException` 캐치가 그대로 "이미 사용 중인 이메일입니다."로 안전하게 응답한다(새 예외 처리 코드 추가 없이 기존 경로가 그대로 커버함). `authenticate()`의 `IncorrectResultSizeDataAccessException` 방어 코드는 이 인덱스 적용 **이전에** 이미 대소문자만 다르게 저장됐을 수 있는 레거시 데이터를 위해 그대로 남겨둠.
 - **검증**: 적용 전 `SELECT email FROM member GROUP BY lower(email) HAVING count(*) > 1;`로 기존 데이터에 대소문자 중복이 없음을 먼저 확인(회원 3명, 중복 없음) — 있었다면 인덱스 생성 자체가 그 중복을 가리키는 오류로 실패했을 것. 운영 DB에 `CREATE UNIQUE INDEX member_email_lower_uk ON public.member (lower((email)::text));` 직접 반영 후 `\di`로 인덱스 생성 확인. Java 코드 변경은 주석 갱신뿐이라 재배포 불필요 — 배포 상태 그대로 운영 환경 정상(HTTP 200) 확인.
 
+### 사이즈별 재고 합계가 int 범위를 넘기면 음수 재고로 뒤집힐 수 있었음 (2026.12.02)
+- **문제**: 가격(`ProductRequestDto.MAX_PRICE`)에는 상한이 있는데 재고(`stock`/`SizeStock.stock`)에는 상한이 없었음. `ProductService.createProduct`/`updateProduct`가 사이즈별 재고를 `mapToInt(...).sum()`으로 더해 상품 전체 `stock`을 정하는데, 사이즈 입력 개수에 상한이 없어서 몇 개만 극단적으로 큰 값(예: 15억)으로 입력해도 합계가 int 범위(약 21억)를 조용히 넘겨 음수 재고로 뒤집힐 수 있었음(다른 방향에서 버그를 찾다가 발견). 음수 재고가 저장되면 이후 모든 주문이 재고 비교 조건(`decreaseStockIfAvailable`의 `stock >= quantity`)에서 전부 "재고 부족"으로 막혀버림. 관리자 전용 입력이라 외부 공격 경로는 아니고 자릿수 실수 정도의 낮은 심각도.
+- **해결**: `ProductRequestDto`에 price와 동일한 패턴으로 상한 상수(`MAX_STOCK`, 100만개)를 두고 `Create`/`Update`의 `stock`과 `SizeStock.stock` 세 곳에 `@Max` 검증 추가. 다만 상한 하나만으로는 사이즈 입력 개수 자체에 제한이 없어 극단적으로 많은 사이즈를 입력하면 여전히 넘길 수 있어(price 오버플로를 고칠 때의 교훈과 동일한 종류), 합산 계산 자체도 함께 고침: `ProductService`에 `sumSizeStocks()`를 추가해 `long`으로 먼저 합산한 뒤 `Integer` 컬럼(`Product.stock`)에 들어가기 직전에 범위를 확인, 넘으면 `IllegalArgumentException`으로 명확히 실패시킴(`PriceUtil.multiply()`와 같은 패턴). `createProduct`/`updateProduct` 양쪽의 재고 합산이 전부 이 메서드 하나만 쓰도록 통일.
+- **검증**: `ProductRequestDtoValidationTest`에 재고 상한 경계값(상한 이하 통과/초과 거부, `SizeStock` 포함) 3개 케이스 추가. `ProductServiceSizeStockOverflowTest`(순수 유닛 테스트, `sumSizeStocks`를 리플렉션으로 직접 호출 — Repository/EntityManager 등 모킹 없음)로 int 범위를 넘는 합계가 명확히 실패하는 것, 범위 이내 합계가 정확히 계산되는 것, 재고가 null인 사이즈는 0으로 취급되는 것 — 3개 케이스 모두 통과. 배포 후 운영 환경 정상(HTTP 200), 로그에 에러 없음 확인.
+
 ## 빌드 및 배포
 
 ```bash
