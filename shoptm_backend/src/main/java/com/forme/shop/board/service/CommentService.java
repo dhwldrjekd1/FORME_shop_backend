@@ -75,6 +75,15 @@ public class CommentService {
     @Transactional
     public CommentResponseDto updateComment(Long commentId, CommentRequestDto.Update dto) {
         Comment comment = findSelfOrAdminComment(commentId);
+        // findSelfOrAdminComment는 소유자/관리자 여부만 확인하고 삭제 여부는 보지 않는다 —
+        // 그대로 두면 이미 삭제(비활성화)한 댓글도 본인/관리자는 commentId를 그대로 알고
+        // 있으면 계속 수정할 수 있었다(BoardService.updateBoard/QnaService.updateQna와 동일한
+        // 패턴인데 Comment에는 빠져 있었음 — 다른 방향에서 버그를 찾다가 발견). 목록/게시글
+        // 조회 어디에도 노출되지 않으니 접근제어 문제는 아니지만, "삭제한 글을 계속 고칠 수
+        // 있다"는 것 자체가 삭제라는 개념과 맞지 않아 Board/Qna와 동일하게 막는다.
+        if (!comment.getIsActive()) {
+            throw new IllegalArgumentException("삭제된 댓글입니다.");
+        }
 
         comment.setContent(dto.getContent());  // 내용 수정
         return CommentResponseDto.from(comment);

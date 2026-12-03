@@ -766,6 +766,11 @@ src/main/java/com/forme/shop/
 - **해결**: `ProductRequestDto`에 price와 동일한 패턴으로 상한 상수(`MAX_STOCK`, 100만개)를 두고 `Create`/`Update`의 `stock`과 `SizeStock.stock` 세 곳에 `@Max` 검증 추가. 다만 상한 하나만으로는 사이즈 입력 개수 자체에 제한이 없어 극단적으로 많은 사이즈를 입력하면 여전히 넘길 수 있어(price 오버플로를 고칠 때의 교훈과 동일한 종류), 합산 계산 자체도 함께 고침: `ProductService`에 `sumSizeStocks()`를 추가해 `long`으로 먼저 합산한 뒤 `Integer` 컬럼(`Product.stock`)에 들어가기 직전에 범위를 확인, 넘으면 `IllegalArgumentException`으로 명확히 실패시킴(`PriceUtil.multiply()`와 같은 패턴). `createProduct`/`updateProduct` 양쪽의 재고 합산이 전부 이 메서드 하나만 쓰도록 통일.
 - **검증**: `ProductRequestDtoValidationTest`에 재고 상한 경계값(상한 이하 통과/초과 거부, `SizeStock` 포함) 3개 케이스 추가. `ProductServiceSizeStockOverflowTest`(순수 유닛 테스트, `sumSizeStocks`를 리플렉션으로 직접 호출 — Repository/EntityManager 등 모킹 없음)로 int 범위를 넘는 합계가 명확히 실패하는 것, 범위 이내 합계가 정확히 계산되는 것, 재고가 null인 사이즈는 0으로 취급되는 것 — 3개 케이스 모두 통과. 배포 후 운영 환경 정상(HTTP 200), 로그에 에러 없음 확인.
 
+### 이미 삭제한 댓글을 본인/관리자가 계속 수정할 수 있었음 (2026.12.03)
+- **문제**: `BoardService.updateBoard`/`QnaService.updateQna`는 소유자 확인(`findSelfOrAdminBoard`/`findSelfOrAdminQna`) 뒤에 "이미 삭제(비활성화)됐으면 거부"를 추가로 확인하는데, 같은 `findSelfOrAdmin*` 패턴을 쓰는 `CommentService.updateComment`에는 이 확인이 빠져 있었음(다른 방향에서 버그를 찾다가 발견). 댓글을 삭제(`isActive=false`)해도 그 `commentId`를 그대로 알고 있으면 `PUT`으로 계속 내용을 바꿀 수 있었음 — 목록/게시글 조회 어디에도 노출되지 않으니 접근제어 문제는 아니지만, "삭제한 글을 계속 고칠 수 있다"는 것 자체가 삭제라는 개념과 맞지 않음.
+- **해결**: `CommentService.updateComment`에 `BoardService.updateBoard`와 동일한 확인(`!comment.getIsActive()`면 `IllegalArgumentException`)을 소유자 확인 직후에 추가.
+- **검증**: 새 유닛 테스트(`CommentServiceUpdateTest`, `CommentRepository`/`MemberService`/`BoardService`를 모킹하고 `SecurityContextHolder`에 직접 인증 정보를 주입 — 실제 DB/HTTP 없음)로 삭제된 댓글은 본인이어도 수정이 거부되고 내용이 그대로 유지되는 것, 삭제되지 않은 댓글은 평소처럼 수정되는 것 — 2개 케이스 모두 통과. 배포(서버 중지 → 빌드 → 재시작 순서로 안전하게 진행) 후 운영 환경 정상(HTTP 200), 로그에 에러 없음 확인.
+
 ## 빌드 및 배포
 
 ```bash
