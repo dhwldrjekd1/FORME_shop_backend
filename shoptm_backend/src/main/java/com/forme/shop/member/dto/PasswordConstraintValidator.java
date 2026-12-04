@@ -33,7 +33,7 @@ public class PasswordConstraintValidator implements ConstraintValidator<ValidPas
 
     @Override
     public boolean isValid(String password, ConstraintValidatorContext context) {
-        String message = failureMessage(password);
+        String message = failureMessage(password, required);
         if (message == null) return true;
 
         context.disableDefaultConstraintViolation();
@@ -43,8 +43,11 @@ public class PasswordConstraintValidator implements ConstraintValidator<ValidPas
 
     // 실패하지 않으면 null, 실패하면 보여줄 메시지를 반환한다. 우선순위: 입력 자체가 없음/
     // 공백뿐임 → 너무 짧음 → 너무 길음. 한 번에 하나씩만 보고해서 ValidPassword의 목적(필드
-    // 하나당 위반 최대 1개)을 지킨다.
-    private String failureMessage(String password) {
+    // 하나당 위반 최대 1개)을 지킨다. static으로 둬서 DataInitializer(관리자 계정 시드)도
+    // admin.init-password를 같은 기준으로 검사할 때 이 로직을 그대로 재사용한다 — 바이트 길이
+    // 상한만 따로 복사해 쓰다가(MAX_PASSWORD_BYTES) 공백/최소길이는 빠져 있던 것(교차검증에서
+    // 발견)을 이 메서드 하나로 통일해 막는다.
+    public static String failureMessage(String password, boolean required) {
         if (password == null) {
             return required ? "비밀번호를 입력해주세요." : null;   // Update는 null = 변경 안 함
         }

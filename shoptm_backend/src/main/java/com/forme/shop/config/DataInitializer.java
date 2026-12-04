@@ -10,8 +10,6 @@ import org.springframework.boot.CommandLineRunner;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Component;
 
-import java.nio.charset.StandardCharsets;
-
 @Slf4j
 @Component
 @RequiredArgsConstructor
@@ -30,17 +28,19 @@ public class DataInitializer implements CommandLineRunner {
         String adminEmail = "admin@forme.com";
         if (memberRepository.findByEmailIgnoreCase(adminEmail).isEmpty()) {
             // 이 경로는 MemberRequestDto.Register의 @ValidPassword(HTTP 요청 전용 검증)를 거치지
-            // 않고 환경변수를 바로 인코딩한다. admin.init-password가 72바이트를 넘으면 BCrypt가
-            // encode() 안에서 IllegalArgumentException을 던지는데, 여긴 @Valid/GlobalExceptionHandler의
-            // 적용 범위 밖(CommandLineRunner)이라 그 예외가 그대로 전파돼 서버 기동 자체가 실패한다
-            // (관리자 계정이 아직 없는 최초 기동에서만 발생하지만, 원인을 알기 어려운 BCrypt 예외
-            // 대신 여기서 먼저 명확한 메시지로 실패시킨다).
-            if (adminInitPassword.getBytes(StandardCharsets.UTF_8).length
-                    > PasswordConstraintValidator.MAX_PASSWORD_BYTES) {
+            // 않고 환경변수를 바로 인코딩한다. admin.init-password가 공백뿐이거나 너무 짧거나
+            // 72바이트를 넘으면(BCrypt가 encode() 안에서 IllegalArgumentException을 던짐) 그
+            // 문제가 있는 그대로 계정이 만들어지거나(공백/길이), 원인을 알기 어려운 BCrypt
+            // 예외로 서버 기동 자체가 실패한다(72바이트 — 처음엔 이 바이트 길이만 따로 검사했는데,
+            // 공백/최소길이는 빠져 있던 것을 교차검증에서 발견). 이 경로는 @Valid/
+            // GlobalExceptionHandler의 적용 범위 밖(CommandLineRunner)이라 둘 다 여기서 먼저
+            // 막아야 한다 — 일반 회원가입(Register.password)과 똑같은 기준(ValidPassword/
+            // PasswordConstraintValidator)을 그대로 재사용해 두 검증이 어긋나지 않게 한다.
+            // 관리자 계정이 아직 없는 최초 기동에서만 이 분기를 탄다.
+            String passwordError = PasswordConstraintValidator.failureMessage(adminInitPassword, true);
+            if (passwordError != null) {
                 throw new IllegalStateException(
-                        "admin.init-password(환경변수 ADMIN_INIT_PASSWORD)가 "
-                                + PasswordConstraintValidator.MAX_PASSWORD_BYTES
-                                + "바이트를 넘습니다. BCrypt가 이를 거부하므로 더 짧은 값으로 설정해주세요.");
+                        "admin.init-password(환경변수 ADMIN_INIT_PASSWORD)가 올바르지 않습니다: " + passwordError);
             }
             Member admin = Member.builder()
                     .email(adminEmail)

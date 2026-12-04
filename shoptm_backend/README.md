@@ -771,6 +771,11 @@ src/main/java/com/forme/shop/
 - **해결**: `CommentService.updateComment`에 `BoardService.updateBoard`와 동일한 확인(`!comment.getIsActive()`면 `IllegalArgumentException`)을 소유자 확인 직후에 추가.
 - **검증**: 새 유닛 테스트(`CommentServiceUpdateTest`, `CommentRepository`/`MemberService`/`BoardService`를 모킹하고 `SecurityContextHolder`에 직접 인증 정보를 주입 — 실제 DB/HTTP 없음)로 삭제된 댓글은 본인이어도 수정이 거부되고 내용이 그대로 유지되는 것, 삭제되지 않은 댓글은 평소처럼 수정되는 것 — 2개 케이스 모두 통과. 배포(서버 중지 → 빌드 → 재시작 순서로 안전하게 진행) 후 운영 환경 정상(HTTP 200), 로그에 에러 없음 확인.
 
+### 관리자 초기 비밀번호가 공백뿐이거나 너무 짧아도 그대로 계정이 만들어졌음 (2026.12.04)
+- **문제**: 위에서 계속 보류해온 마지막 한계를 닫음. `DataInitializer`가 `admin.init-password`의 72바이트 상한만 따로 검사하고 있었고(이전 트러블슈팅 항목 참고), 일반 회원가입(`Register.password`)에 거는 나머지 두 조건(공백뿐인 값 거부, 8자 이상)은 적용돼 있지 않았음 — `ADMIN_INIT_PASSWORD`를 공백이나 짧은 값으로 잘못 설정해도 그대로 관리자 계정이 만들어질 수 있었음.
+- **해결**: `PasswordConstraintValidator`의 검증 로직(`failureMessage`)을 `required` 인자를 받는 `public static` 메서드로 바꿔, `ValidPassword` 제약(`isValid`)과 `DataInitializer` 양쪽이 같은 로직 하나를 공유하도록 함. `DataInitializer.run()`은 바이트 길이만 따로 검사하던 코드를 이 메서드 호출로 교체해, 일반 회원가입과 완전히 동일한 기준(필수 입력/공백뿐 아님/8자 이상/72바이트 이하)으로 `admin.init-password`를 검사한다.
+- **검증**: `DataInitializerAdminPasswordLengthTest`에 공백뿐인 값, 8자 미만인 값 각각 인코딩 전에 `IllegalStateException`으로 막히는 케이스 2개 추가(기존 3개와 합쳐 5개 모두 통과) — Mockito로 `MemberRepository`/`PasswordEncoder`를 모킹, 실제 DB/서버 기동 없음. 배포(서버 중지 → 빌드 → 재시작) 후 운영 환경 정상(HTTP 200), 로그에 에러 없음 확인.
+
 ## 빌드 및 배포
 
 ```bash

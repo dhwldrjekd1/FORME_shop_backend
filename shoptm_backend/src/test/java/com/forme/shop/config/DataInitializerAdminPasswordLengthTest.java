@@ -15,6 +15,9 @@ import static org.mockito.Mockito.*;
 // GlobalExceptionHandler의 적용 범위 밖이라) 서버 기동 자체가 실패한다(교차검증에서 발견).
 // 이걸 BCrypt 예외 대신 IllegalStateException으로 먼저, 명확한 메시지로 실패시키는지,
 // 그리고 관리자 계정이 이미 있으면 길이와 무관하게 이 검사 자체를 안 타는지 확인한다.
+// 공백뿐이거나 8자 미만인 경우도 PasswordConstraintValidator.failureMessage()를 그대로
+// 재사용해 똑같이 막는지(교차검증에서 처음엔 72바이트만 검사하고 이 두 가지가 빠져 있던 것을
+// 발견) 함께 확인한다.
 class DataInitializerAdminPasswordLengthTest {
 
     private DataInitializer newInitializer(MemberRepository memberRepository,
@@ -53,6 +56,32 @@ class DataInitializerAdminPasswordLengthTest {
         assertDoesNotThrow(() -> initializer.run());
         verify(passwordEncoder).encode("a".repeat(72));
         verify(memberRepository).save(any());
+    }
+
+    @Test
+    void 관리자_초기_비밀번호가_공백뿐이면_인코딩_전에_거부된다() throws Exception {
+        MemberRepository memberRepository = mock(MemberRepository.class);
+        PasswordEncoder passwordEncoder = mock(PasswordEncoder.class);
+        when(memberRepository.findByEmailIgnoreCase("admin@forme.com")).thenReturn(Optional.empty());
+
+        DataInitializer initializer = newInitializer(memberRepository, passwordEncoder, "        ");
+
+        assertThrows(IllegalStateException.class, initializer::run);
+        verify(passwordEncoder, never()).encode(any());
+        verify(memberRepository, never()).save(any());
+    }
+
+    @Test
+    void 관리자_초기_비밀번호가_8자_미만이면_인코딩_전에_거부된다() throws Exception {
+        MemberRepository memberRepository = mock(MemberRepository.class);
+        PasswordEncoder passwordEncoder = mock(PasswordEncoder.class);
+        when(memberRepository.findByEmailIgnoreCase("admin@forme.com")).thenReturn(Optional.empty());
+
+        DataInitializer initializer = newInitializer(memberRepository, passwordEncoder, "short");
+
+        assertThrows(IllegalStateException.class, initializer::run);
+        verify(passwordEncoder, never()).encode(any());
+        verify(memberRepository, never()).save(any());
     }
 
     @Test
