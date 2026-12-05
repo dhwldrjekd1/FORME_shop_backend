@@ -776,6 +776,12 @@ src/main/java/com/forme/shop/
 - **해결**: `PasswordConstraintValidator`의 검증 로직(`failureMessage`)을 `required` 인자를 받는 `public static` 메서드로 바꿔, `ValidPassword` 제약(`isValid`)과 `DataInitializer` 양쪽이 같은 로직 하나를 공유하도록 함. `DataInitializer.run()`은 바이트 길이만 따로 검사하던 코드를 이 메서드 호출로 교체해, 일반 회원가입과 완전히 동일한 기준(필수 입력/공백뿐 아님/8자 이상/72바이트 이하)으로 `admin.init-password`를 검사한다.
 - **검증**: `DataInitializerAdminPasswordLengthTest`에 공백뿐인 값, 8자 미만인 값 각각 인코딩 전에 `IllegalStateException`으로 막히는 케이스 2개 추가(기존 3개와 합쳐 5개 모두 통과) — Mockito로 `MemberRepository`/`PasswordEncoder`를 모킹, 실제 DB/서버 기동 없음. 배포(서버 중지 → 빌드 → 재시작) 후 운영 환경 정상(HTTP 200), 로그에 에러 없음 확인.
 
+### 사이즈 추천 API가 로그인을 요구해서, 비로그인 방문자는 조용히 부정확한 프론트 폴백으로 전환됨 (2026.12.05)
+- **문제**: `SecurityConfig`가 상품/카테고리/게시판/FAQ 등 비로그인도 써야 하는 조회 엔드포인트들은 전부 명시적으로 `permitAll`로 열어두는데, `POST /api/size/recommend`(`SizeRecommendController` — 키/몸무게만으로 계산하는 순수 기능, 회원 정보를 전혀 안 씀)는 이 목록에 없어 catch-all 규칙(`"/api/**".authenticated()`)에 걸려 로그인이 필수였음(다른 방향에서 버그를 찾다가 발견). 프론트(`DetailView.vue`)의 사이즈 추천 입력 폼은 로그인 체크 없이 누구나 쓸 수 있게 제공돼서, 비로그인 방문자가 이 폼을 쓰면 401을 받는데도 에러 안내 없이 브랜드/성별 구분이 없는 조악한 프론트 전용 BMI 계산으로 조용히 대체되고 있었음 — 로그인한 회원만 백엔드의 정교한 추천을 실제로 받고 있었던 것.
+- **해결**: `SecurityConfig`에 다른 조회 전용 엔드포인트들과 동일한 패턴으로 `POST /api/size/recommend`에 `permitAll` 추가.
+- **교차검증에서 확인한 것**: 이 permitAll로 레이트리밋 없이 완전히 공개되는 것 아니냐는 지적이 나왔으나, 이 계산은 DB 조회 없이 메모리에서 끝나는 가벼운 연산이고(`/api/analytics/track`에 레이트리밋을 둔 건 모든 페이지 이동마다 자동 호출돼 평소 호출량 자체가 많아서였던 것과 달리, 이 기능은 버튼을 눌러야만 호출됨), 지금 이미 공개돼 있는 다른 조회 API들(상품/게시판/FAQ 등)과 같은 수준의 일반적인 리스크라 판단해 사용자 확인 후 레이트리밋 추가 없이 permitAll만 적용하기로 함.
+- **검증**: Spring Security 필터 체인 설정이라 별도 단위테스트 대신, 실제 운영 서버에서 수정 전/후를 직접 재현해 확인 — 수정 전에는 인증 없이 호출 시 401, 배포(서버 중지 → 빌드 → 재시작) 후에는 동일한 요청이 200과 함께 정상적인 추천 결과를 돌려주는 것을 `curl`로 확인. 운영 환경 정상(HTTP 200), 로그에 에러 없음 확인.
+
 ## 빌드 및 배포
 
 ```bash

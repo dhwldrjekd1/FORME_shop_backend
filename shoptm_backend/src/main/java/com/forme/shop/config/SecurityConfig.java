@@ -74,6 +74,14 @@ public class SecurityConfig {
                         .requestMatchers("/api/faq/**").permitAll()
                         // 사이트 설정 조회는 비로그인도 가능
                         .requestMatchers(HttpMethod.GET, "/api/settings/**").permitAll()
+                        // 사이즈 추천은 로그인 여부와 무관하게 키/몸무게만으로 계산하는 순수
+                        // 계산 기능(SizeRecommendController.recommend — 회원 정보를 전혀 안 씀)
+                        // 인데, 이 permitAll이 없어 비로그인 방문자는 401을 받았다. 프론트
+                        // (DetailView.vue)가 이 입력 폼을 로그인 체크 없이 누구나 쓸 수 있게
+                        // 열어놔서, 비로그인 방문자는 그 401을 알지 못한 채 브랜드/성별 구분이
+                        // 없는 조악한 프론트 전용 계산으로 조용히 대체되고 있었다(다른 방향에서
+                        // 버그를 찾다가 발견).
+                        .requestMatchers(HttpMethod.POST, "/api/size/recommend").permitAll()
                         // 관리자만 접근 가능
                         .requestMatchers("/api/admin/**").hasAuthority("ROLE_ADMIN")
                         // 방문자 페이지뷰 기록(POST /analytics/track)은 비로그인 방문자를 포함해
