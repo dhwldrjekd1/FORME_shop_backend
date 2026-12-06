@@ -782,6 +782,11 @@ src/main/java/com/forme/shop/
 - **교차검증에서 확인한 것**: 이 permitAll로 레이트리밋 없이 완전히 공개되는 것 아니냐는 지적이 나왔으나, 이 계산은 DB 조회 없이 메모리에서 끝나는 가벼운 연산이고(`/api/analytics/track`에 레이트리밋을 둔 건 모든 페이지 이동마다 자동 호출돼 평소 호출량 자체가 많아서였던 것과 달리, 이 기능은 버튼을 눌러야만 호출됨), 지금 이미 공개돼 있는 다른 조회 API들(상품/게시판/FAQ 등)과 같은 수준의 일반적인 리스크라 판단해 사용자 확인 후 레이트리밋 추가 없이 permitAll만 적용하기로 함.
 - **검증**: Spring Security 필터 체인 설정이라 별도 단위테스트 대신, 실제 운영 서버에서 수정 전/후를 직접 재현해 확인 — 수정 전에는 인증 없이 호출 시 401, 배포(서버 중지 → 빌드 → 재시작) 후에는 동일한 요청이 200과 함께 정상적인 추천 결과를 돌려주는 것을 `curl`로 확인. 운영 환경 정상(HTTP 200), 로그에 에러 없음 확인.
 
+### 파라미터 타입 오류/필수값 누락이 400이 아니라 500으로 노출됨 (2026.12.06)
+- **문제**: `GlobalExceptionHandler`에 `MethodArgumentTypeMismatchException`(`@PathVariable`/`@RequestParam`의 타입 변환 실패 — 예: `GET /api/products/abc`처럼 `Long id`에 숫자가 아닌 값)과 `MissingServletRequestParameterException`(필수 `@RequestParam` 누락)에 대한 핸들러가 없어서, 둘 다 맨 아래 `handleException(Exception.class)`로 떨어져 500으로 응답되고 있었음(다른 방향에서 버그를 찾다가 발견). `@PathVariable Long`을 쓰는 거의 모든 조회 API(비로그인 공개 라우트 포함)에서 누구나 쉽게 유발 가능한 단순 입력 형식 오류인데도 500이 나갔고, 매번 `handleException`의 `log.error`로 스택트레이스가 쌓여 실제 서버 장애처럼 모니터링에 집계되는 문제도 있었음. 정보 노출이나 데이터 손상은 없었지만(응답 메시지 자체는 일반화돼 있었음) 이 레포에서 반복적으로 고쳐온 "입력 오류를 500으로 노출"과 같은 계열의 문제가 영향 범위 전역에 남아있던 것.
+- **해결**: `GlobalExceptionHandler`에 두 예외에 대한 핸들러를 추가해 400으로 응답하도록 함. 기존 `handleJsonParseException`(JSON 파싱 오류)과 같은 패턴 — 원인(파라미터 이름/값)은 서버 로그(`log.warn`)에만 남기고, 클라이언트에는 일반화된 메시지("요청 형식이 올바르지 않습니다."/"필수 요청 값이 누락되었습니다.")만 응답.
+- **검증**: 새 유닛 테스트(`GlobalExceptionHandlerTest`, 핸들러 메서드를 예외 인스턴스로 직접 호출 — 컨트롤러/HTTP 없음)로 두 예외 모두 500이 아니라 400으로 응답하는 것 확인, 2개 케이스 모두 통과. 배포(서버 중지 → 빌드 → 재시작) 후 실제 운영 서버에 `GET /api/products/abc`를 호출해 400으로 응답되는 것을 `curl`로 직접 재확인. 운영 환경 정상(HTTP 200), 로그에 에러 없음 확인.
+
 ## 빌드 및 배포
 
 ```bash
