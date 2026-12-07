@@ -3,6 +3,7 @@ package com.forme.shop.board.repository;
 import com.forme.shop.board.entity.Board;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
@@ -11,15 +12,21 @@ import java.util.List;
 
 public interface BoardRepository extends JpaRepository<Board, Long> {
 
+    // member는 LAZY 관계인데 BoardResponseDto.from()이 매 게시글마다 member.getName()을 읽어서,
+    // EntityGraph 없이는 목록 조회마다 N+1이 발생한다(다른 방향에서 버그를 찾다가 발견 — 바로
+    // 옆 Review/Qna/Wishlist 리포지토리는 이미 이 패턴으로 고쳐져 있었는데 Board/Comment만 빠져
+    // 있었음). member가 *-to-one이라 OrderRepository의 주문목록 같은 fetch join + Pageable
+    // 충돌 문제 없음.
     // SELECT * FROM boards WHERE is_active = true ORDER BY created_at DESC
     // 삭제되지 않은 게시글 최신순 조회. 일반 게시판 화면(BoardView.vue)과 관리자 화면
     // (AdminBoard.vue)이 같은 엔드포인트를 쓰는데 둘 다 findAll()류로 전체를 한 번에
     // 반환하고 있었음(회원/주문/리뷰 목록과 같은 문제) — 페이지네이션 적용.
-    // member가 *-to-one이라 OrderRepository의 주문목록 같은 fetch join 충돌 문제 없음.
+    @EntityGraph(attributePaths = {"member"})
     Page<Board> findByIsActiveTrueOrderByCreatedAtDesc(Pageable pageable);
 
     // SELECT * FROM boards WHERE member_id = ? AND is_active = true ORDER BY created_at DESC
     // 특정 회원이 작성한 게시글 최신순 조회
+    @EntityGraph(attributePaths = {"member"})
     List<Board> findByMemberIdAndIsActiveTrueOrderByCreatedAtDesc(Long memberId);
 
     // 제목으로 게시글 검색 — MemberRepository.searchByNameOrEmail과 동일한 이유로 이스케이프한
@@ -27,6 +34,7 @@ public interface BoardRepository extends JpaRepository<Board, Long> {
     // 안의 '%'/'_'가 원래 문자가 아니라 LIKE 와일드카드로 해석돼(예: 제목에 '_'가 그대로 들어간
     // "a_b"를 검색했는데 "axb" 같은 무관한 게시글까지 걸림) 검색 결과가 부정확해졌음
     // (BoardService.searchBoards가 이스케이프해서 넘김).
+    @EntityGraph(attributePaths = {"member"})
     @Query("SELECT b FROM Board b WHERE b.title LIKE CONCAT('%', :keyword, '%') ESCAPE '\\' " +
            "AND b.isActive = true ORDER BY b.createdAt DESC")
     Page<Board> searchByTitle(@Param("keyword") String escapedKeyword, Pageable pageable);

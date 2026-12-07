@@ -787,6 +787,11 @@ src/main/java/com/forme/shop/
 - **해결**: `GlobalExceptionHandler`에 두 예외에 대한 핸들러를 추가해 400으로 응답하도록 함. 기존 `handleJsonParseException`(JSON 파싱 오류)과 같은 패턴 — 원인(파라미터 이름/값)은 서버 로그(`log.warn`)에만 남기고, 클라이언트에는 일반화된 메시지("요청 형식이 올바르지 않습니다."/"필수 요청 값이 누락되었습니다.")만 응답.
 - **검증**: 새 유닛 테스트(`GlobalExceptionHandlerTest`, 핸들러 메서드를 예외 인스턴스로 직접 호출 — 컨트롤러/HTTP 없음)로 두 예외 모두 500이 아니라 400으로 응답하는 것 확인, 2개 케이스 모두 통과. 배포(서버 중지 → 빌드 → 재시작) 후 실제 운영 서버에 `GET /api/products/abc`를 호출해 400으로 응답되는 것을 `curl`로 직접 재확인. 운영 환경 정상(HTTP 200), 로그에 에러 없음 확인.
 
+### 게시글/댓글 목록 조회마다 작성자 조회가 N+1으로 추가 발생함 (2026.12.07)
+- **문제**: `BoardResponseDto.from()`/`CommentResponseDto.from()`이 매 게시글/댓글마다 LAZY로 연관된 `member.getName()`을 읽는데, `BoardRepository`/`CommentRepository`의 목록 조회 메서드들(`findByIsActiveTrueOrderByCreatedAtDesc`, `findByMemberIdAndIsActiveTrueOrderByCreatedAtDesc`, `searchByTitle`, 댓글 쪽도 동일)에는 `@EntityGraph`가 없어, 목록을 가져온 뒤 각 행마다 `member`를 조회하는 N+1 쿼리가 발생하고 있었음(다른 방향에서 버그를 찾다가 발견 — 바로 옆 `ReviewRepository`/`QnaRepository`/`WishlistRepository`는 이미 이 패턴으로 고쳐져 있었는데 Board/Comment만 빠져 있었음). 게시판/댓글 목록은 호출 빈도가 높아 체감 영향이 작지 않음.
+- **해결**: `BoardRepository`의 목록 조회 세 메서드와 `CommentRepository`의 목록 조회 두 메서드에 `@EntityGraph(attributePaths = {"member"})`를 추가해 목록 조회 한 번으로 작성자까지 함께 가져오도록 함. `member`가 둘 다 `*-to-one` 관계라 `OrderRepository` 주문목록에서 겪었던 `*-to-many` fetch join + `Pageable` 충돌 문제는 없음. `CommentRepository`는 `board`는 `getId()`만 읽고 그 값이 FK 컬럼에서 바로 나와 LAZY 프록시로도 추가 쿼리가 필요 없어 `EntityGraph`에 포함하지 않음.
+- **검증**: 순수 페치 전략 변경(새 비즈니스 로직 없음)이라 별도 유닛 테스트는 추가하지 않음. 기존 테스트 전체 재실행 결과 기존에도 있던 무관한 1건(`ShopApplicationTests`, 셸에 `DB_PASSWORD` 미설정)만 실패, 나머지 전부 통과 확인. 배포(서버 중지 → 빌드 → 재시작) 후 운영 환경 정상(HTTP 200), 재기동 로그에 에러 없음 확인.
+
 ## 빌드 및 배포
 
 ```bash
