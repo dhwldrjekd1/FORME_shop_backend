@@ -1,6 +1,7 @@
 package com.forme.shop.cart.repository;
 
 import com.forme.shop.cart.entity.Cart;
+import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
@@ -15,6 +16,12 @@ public interface CartRepository extends JpaRepository<Cart, Long> {
 
     // SELECT * FROM cart WHERE member_id = ?
     // 특정 회원의 장바구니 전체 조회
+    // product는 LAZY 관계인데 CartResponseDto.from()이 매 항목마다 product의 여러 필드
+    // (price/discountRate/name/imageUrl)를 읽어서, EntityGraph 없이는 장바구니 조회마다
+    // 항목당 N+1이 발생함(Board/Comment N+1을 고치며 다른 방향에서 함께 발견 —
+    // WishlistRepository는 이미 같은 패턴으로 고쳐져 있었음). category는 이 응답에서
+    // 읽지 않아 포함하지 않음.
+    @EntityGraph(attributePaths = {"product"})
     List<Cart> findByMemberId(Long memberId);
 
     // SELECT * FROM cart WHERE member_id = ? AND product_id = ? AND size = ?

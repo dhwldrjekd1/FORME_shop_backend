@@ -792,6 +792,11 @@ src/main/java/com/forme/shop/
 - **해결**: `BoardRepository`의 목록 조회 세 메서드와 `CommentRepository`의 목록 조회 두 메서드에 `@EntityGraph(attributePaths = {"member"})`를 추가해 목록 조회 한 번으로 작성자까지 함께 가져오도록 함. `member`가 둘 다 `*-to-one` 관계라 `OrderRepository` 주문목록에서 겪었던 `*-to-many` fetch join + `Pageable` 충돌 문제는 없음. `CommentRepository`는 `board`는 `getId()`만 읽고 그 값이 FK 컬럼에서 바로 나와 LAZY 프록시로도 추가 쿼리가 필요 없어 `EntityGraph`에 포함하지 않음.
 - **검증**: 순수 페치 전략 변경(새 비즈니스 로직 없음)이라 별도 유닛 테스트는 추가하지 않음. 기존 테스트 전체 재실행 결과 기존에도 있던 무관한 1건(`ShopApplicationTests`, 셸에 `DB_PASSWORD` 미설정)만 실패, 나머지 전부 통과 확인. 배포(서버 중지 → 빌드 → 재시작) 후 운영 환경 정상(HTTP 200), 재기동 로그에 에러 없음 확인.
 
+### 장바구니 목록 조회마다 상품 조회가 N+1으로 추가 발생함 (2026.12.08)
+- **문제**: `CartResponseDto.from()`이 매 장바구니 항목마다 LAZY로 연관된 `product`의 여러 필드(price/discountRate/name/imageUrl)를 읽는데, `CartRepository.findByMemberId`에는 `@EntityGraph`가 없어 장바구니 목록 조회마다 항목당 상품 조회가 N+1로 추가 발생하고 있었음(Board/Comment N+1을 고치며 다른 방향에서 함께 발견 — `WishlistRepository`는 이미 같은 패턴으로 고쳐져 있었는데 Cart만 빠져 있었음). 장바구니는 방문마다 조회되는 화면이라 체감 영향이 있음.
+- **해결**: `CartRepository.findByMemberId`에 `@EntityGraph(attributePaths = {"product"})` 추가. `product`가 `*-to-one` 관계라 Pageable 충돌 없음. `CartResponseDto`가 `product.category`는 읽지 않아 `Wishlist`와 달리 `category`는 포함하지 않음.
+- **검증**: 순수 페치 전략 변경(새 비즈니스 로직 없음)이라 별도 유닛 테스트는 추가하지 않음. 기존 테스트 전체 재실행 결과 기존에도 있던 무관한 1건(`ShopApplicationTests`, 셸에 `DB_PASSWORD` 미설정)만 실패, 나머지 전부 통과 확인. 배포(서버 중지 → 빌드 → 재시작) 후 운영 환경 정상(HTTP 200), 재기동 로그에 에러 없음 확인.
+
 ## 빌드 및 배포
 
 ```bash
