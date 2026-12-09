@@ -1,5 +1,6 @@
 package com.forme.shop.review.dto;
 
+import com.forme.shop.common.util.MemberNameUtil;
 import com.forme.shop.review.entity.Review;
 import lombok.Builder;
 import lombok.Getter;
@@ -29,7 +30,7 @@ public class ReviewResponseDto {
         return ReviewResponseDto.builder()
                 .id(review.getId())
                 .memberId(review.getMember().getId())
-                .memberName(review.getMember().getName())
+                .memberName(MemberNameUtil.displayName(review.getMember()))
                 .productId(review.getProduct().getId())
                 .productName(review.getProduct().getName())
                 .orderId(review.getOrders() != null ? review.getOrders().getId() : null)

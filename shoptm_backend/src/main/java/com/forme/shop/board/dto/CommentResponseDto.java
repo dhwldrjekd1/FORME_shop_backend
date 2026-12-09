@@ -1,6 +1,7 @@
 package com.forme.shop.board.dto;
 
 import com.forme.shop.board.entity.Comment;
+import com.forme.shop.common.util.MemberNameUtil;
 import lombok.Builder;
 import lombok.Getter;
 import java.time.LocalDateTime;
@@ -24,7 +25,7 @@ public class CommentResponseDto {
                 .id(comment.getId())
                 .boardId(comment.getBoard().getId())
                 .memberId(comment.getMember().getId())
-                .memberName(comment.getMember().getName())
+                .memberName(MemberNameUtil.displayName(comment.getMember()))
                 .content(comment.getContent())
                 .createdAt(comment.getCreatedAt())
                 .updatedAt(comment.getUpdatedAt())

@@ -797,6 +797,12 @@ src/main/java/com/forme/shop/
 - **해결**: `CartRepository.findByMemberId`에 `@EntityGraph(attributePaths = {"product"})` 추가. `product`가 `*-to-one` 관계라 Pageable 충돌 없음. `CartResponseDto`가 `product.category`는 읽지 않아 `Wishlist`와 달리 `category`는 포함하지 않음.
 - **검증**: 순수 페치 전략 변경(새 비즈니스 로직 없음)이라 별도 유닛 테스트는 추가하지 않음. 기존 테스트 전체 재실행 결과 기존에도 있던 무관한 1건(`ShopApplicationTests`, 셸에 `DB_PASSWORD` 미설정)만 실패, 나머지 전부 통과 확인. 배포(서버 중지 → 빌드 → 재시작) 후 운영 환경 정상(HTTP 200), 재기동 로그에 에러 없음 확인.
 
+### 탈퇴/강퇴된 회원이 쓴 게시글·댓글·리뷰·QnA에 실명이 계속 노출됨 (2026.12.09)
+- **문제**: `Member.isActive=false`로 탈퇴/강퇴된 회원의 글/댓글/리뷰/QnA는 소프트 삭제 대상이 아니라 내용이 그대로 남는데, `BoardResponseDto`/`CommentResponseDto`/`ReviewResponseDto`/`QnaResponseDto`가 전부 `member.getName()`을 그대로 읽어서 탈퇴한 사람의 실명이 콘텐츠와 함께 계속 노출되고 있었음(다른 방향에서 버그를 찾다가 발견한 정책 성격의 항목 — 명확한 버그는 아니라 사용자 확인 후 진행). 탈퇴/강퇴 후에도 실명이 영구히 남는 건 일반적인 개인정보 처리 기대와 맞지 않음.
+- **해결**: 콘텐츠 자체는 그대로 유지하되(커뮤니티 맥락상 답글 스레드 등이 끊기지 않게) 작성자 이름만 가리기로 결정. `MemberNameUtil.displayName(member)`를 새로 추가해 `isActive=false`(또는 member가 null)면 "알 수 없음"을 반환하도록 하고, 네 개 DTO의 `memberName` 필드를 전부 이 메서드로 통일.
+- **교차검증에서 확인한 것**: ① `member`가 LAZY 연관관계지만 네 엔티티의 목록/단건 조회 경로 모두 이미 `@EntityGraph`로 `member`를 함께 조회하거나(목록) 기존부터 `member.getName()` 호출로 프록시를 초기화하고 있어서(단건), `isActive`를 추가로 읽어도 새로운 추가 쿼리는 생기지 않음. ② 탈퇴한 회원 본인은 로그인 자체가 막혀있고(`MemberService`의 로그인 시 `isActive` 체크) 탈퇴 이전에 발급된 토큰도 `TokenBlacklistService`가 무효화하므로, "탈퇴한 본인이 자기 글에서 자기 이름이 가려진 걸 보는" 상황 자체가 생기지 않음. ③ 주문 쪽(`OrderResponseDto`/관리자 대시보드의 최근 주문)은 환불·CS 목적으로 실명이 계속 필요해 이번 범위에서 의도적으로 제외함. ④ 관리자용 게시판/QnA 화면도 같은 DTO를 재사용해 탈퇴 회원의 글은 관리자에게도 "알 수 없음"으로 보이지만, `memberId`는 그대로 남아있어 필요하면 회원 관리 화면에서 식별 가능.
+- **검증**: 새 유닛 테스트(`MemberNameUtilTest`, 순수 Member 엔티티만 구성 — 실제 DB 없음)로 활성 회원은 이름 그대로, 비활성 회원과 member=null은 "알 수 없음"으로 나오는 것 3개 케이스 모두 통과. 배포(서버 중지 → 빌드 → 재시작) 후 운영 환경 정상(HTTP 200), 재기동 로그에 에러 없음 확인.
+
 ## 빌드 및 배포
 
 ```bash

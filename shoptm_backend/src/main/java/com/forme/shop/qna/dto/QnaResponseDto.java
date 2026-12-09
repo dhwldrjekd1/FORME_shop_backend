@@ -1,5 +1,6 @@
 package com.forme.shop.qna.dto;
 
+import com.forme.shop.common.util.MemberNameUtil;
 import com.forme.shop.qna.entity.Qna;
 import lombok.Builder;
 import lombok.Getter;
@@ -40,7 +41,7 @@ public class QnaResponseDto {
         return QnaResponseDto.builder()
                 .id(qna.getId())
                 .memberId(qna.getMember().getId())
-                .memberName(qna.getMember().getName())
+                .memberName(MemberNameUtil.displayName(qna.getMember()))
                 // 상품이 없을 수도 있으므로 null 체크
                 .productId(qna.getProduct() != null ? qna.getProduct().getId() : null)
                 .productName(qna.getProduct() != null ? qna.getProduct().getName() : null)

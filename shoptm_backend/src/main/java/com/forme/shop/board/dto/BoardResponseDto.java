@@ -1,6 +1,7 @@
 package com.forme.shop.board.dto;
 
 import com.forme.shop.board.entity.Board;
+import com.forme.shop.common.util.MemberNameUtil;
 import lombok.Builder;
 import lombok.Getter;
 import java.time.LocalDateTime;
@@ -24,7 +25,7 @@ public class BoardResponseDto {
         return BoardResponseDto.builder()
                 .id(board.getId())
                 .memberId(board.getMember().getId())
-                .memberName(board.getMember().getName())
+                .memberName(MemberNameUtil.displayName(board.getMember()))
                 .title(board.getTitle())
                 .content(board.getContent())
                 .views(board.getViews())
