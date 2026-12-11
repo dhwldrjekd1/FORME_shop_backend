@@ -67,4 +67,12 @@ public class AdminController {
         memberService.changeGrade(id, grade);
         return ResponseEntity.noContent().build();
     }
+
+    // 관리자 - changeGrade()로 수동 지정해둔 등급을 다시 구매액 기반 자동 계산으로 되돌림
+    // PATCH /api/admin/members/{id}/grade/auto
+    @PatchMapping("/members/{id}/grade/auto")
+    public ResponseEntity<Void> resetGradeToAutomatic(@PathVariable Long id) {
+        memberService.resetGradeToAutomatic(id);
+        return ResponseEntity.noContent().build();
+    }
 }

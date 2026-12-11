@@ -68,6 +68,16 @@ public interface MemberRepository extends JpaRepository<Member, Long> {
     @Query("UPDATE Member m SET m.grade = :grade WHERE m.id = :id AND m.gradeManual = false")
     int updateGradeIfNotManual(@Param("id") Long id, @Param("grade") String grade);
 
+    // MemberService.resetGradeToAutomatic 전용: 관리자가 changeGrade()로 수동 지정해둔 등급을
+    // 다시 자동 계산으로 되돌릴 때 쓴다. updateGradeIfNotManual과 같은 이유로 grade/gradeManual
+    // 두 컬럼만 원자적으로 바꾼다 — findById로 읽은 managed entity에 setter만 호출하고 끝내면
+    // (더티체킹으로 전체 컬럼 UPDATE) 그 사이 다른 요청이 커밋한 phone/address 등 다른 필드까지
+    // 이 메서드가 읽은 시점의 스냅샷 값으로 덮어써버릴 수 있다(updateGradeIfNotManual 주석과
+    // 동일한 종류의 문제 — 교차검증에서 발견).
+    @Modifying
+    @Query("UPDATE Member m SET m.grade = :grade, m.gradeManual = false WHERE m.id = :id")
+    int resetGradeManual(@Param("id") Long id, @Param("grade") String grade);
+
     // OrderService.updateMemberGrade 전용: 같은 회원이 거의 동시에 두 개의 주문을 완료하면,
     // 각 트랜잭션이 READ COMMITTED 기준으로 서로의(아직 커밋 안 된) 주문을 못 보고 누적
     // 구매액을 계산해서, 둘을 합치면 등급 상향 임계값을 넘는데도 양쪽 다 상향을 건너뛰는

@@ -1,6 +1,7 @@
 package com.forme.shop.order.service;
 
 import com.forme.shop.common.security.SecurityUtil;
+import com.forme.shop.common.util.GradeCalculator;
 import com.forme.shop.common.util.PriceUtil;
 import com.forme.shop.member.entity.Member;
 import com.forme.shop.member.repository.MemberRepository;
@@ -355,16 +356,7 @@ public class OrderService {
                 .mapToInt(Orders::getTotalPrice)
                 .sum();
 
-        String newGrade;
-        if (totalSpent >= 1500000) {
-            newGrade = "VIP";        // 150만원 이상
-        } else if (totalSpent >= 1000000) {
-            newGrade = "GOLD";       // 100만원 이상
-        } else if (totalSpent >= 500000) {
-            newGrade = "SILVER";     // 50만원 이상
-        } else {
-            newGrade = "BRONZE";     // 50만원 미만
-        }
+        String newGrade = GradeCalculator.fromTotalSpent(totalSpent);
 
         if (!newGrade.equals(lockedMember.getGrade())) {
             // 등급 비교는 바로 위에서 막 잠궈서 다시 읽은 lockedMember 기준이라 항상 최신이다.

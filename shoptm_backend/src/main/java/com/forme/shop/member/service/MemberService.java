@@ -1,12 +1,15 @@
 package com.forme.shop.member.service;
 
 import com.forme.shop.common.security.SecurityUtil;
+import com.forme.shop.common.util.GradeCalculator;
 import com.forme.shop.config.jwt.JwtUtil;
 import com.forme.shop.config.jwt.TokenBlacklistService;
 import com.forme.shop.member.dto.MemberRequestDto;
 import com.forme.shop.member.dto.MemberResponseDto;
 import com.forme.shop.member.entity.Member;  // 반드시 우리 Member 클래스 import
 import com.forme.shop.member.repository.MemberRepository;
+import com.forme.shop.order.entity.Orders;
+import com.forme.shop.order.repository.OrderRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -28,6 +31,7 @@ import java.util.Map;
 public class MemberService {
 
     private final MemberRepository memberRepository;
+    private final OrderRepository orderRepository;
     private final PasswordEncoder passwordEncoder;  // BCrypt 암호화
 
     // 회원가입
@@ -288,5 +292,31 @@ public class MemberService {
         // (Member.gradeManual 필드 주석 참고 — 교차검증에서 "관리자가 VIP로 올려줘도 다음
         // 결제 한 번에 자동으로 되돌아간다"는 지적을 받아 추가).
         member.setGradeManual(true);
+    }
+
+    // 관리자 - changeGrade()로 수동 지정해둔 등급을 다시 구매액 기반 자동 계산으로 되돌린다.
+    // changeGrade() 호출 이후로는 gradeManual=true인 회원을 OrderService.updateMemberGrade()의
+    // WHERE절(gradeManual = false)이 그대로 건너뛰어, 지금까지는 이 플래그를 다시 끌 방법이
+    // DB를 직접 고치는 것 말고는 없었다(다른 방향에서 버그를 찾다가 발견). gradeManual만 끄고
+    // 끝내면 그 다음 주문이 생길 때까지 등급이 실제 구매액과 맞지 않는 값으로 남으므로, 여기서
+    // OrderService.updateMemberGrade()와 같은 기준(GradeCalculator)으로 즉시 재계산까지 한다.
+    @Transactional
+    public void resetGradeToAutomatic(Long id) {
+        SecurityUtil.requireAdmin();
+        if (!memberRepository.existsById(id)) {
+            throw new IllegalArgumentException("존재하지 않는 회원입니다.");
+        }
+
+        // OrderService.updateMemberGrade()와 동일한 집계 기준(결제 완료 + 취소되지 않은 주문만).
+        int totalSpent = orderRepository.findByMemberIdOrderByCreatedAtDesc(id)
+                .stream()
+                .filter(o -> o.getPaidAt() != null && !"CANCELLED".equals(o.getStatus()))
+                .mapToInt(Orders::getTotalPrice)
+                .sum();
+
+        // grade/gradeManual 두 컬럼만 원자적으로 바꿔, findById+setter(더티체킹 전체 컬럼
+        // UPDATE)로 인해 그 사이 다른 요청이 커밋한 다른 필드를 덮어쓰는 것을 막는다
+        // (MemberRepository.resetGradeManual 주석 참고 — 교차검증에서 발견).
+        memberRepository.resetGradeManual(id, GradeCalculator.fromTotalSpent(totalSpent));
     }
 }

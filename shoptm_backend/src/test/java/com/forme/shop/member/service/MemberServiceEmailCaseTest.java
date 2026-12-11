@@ -5,6 +5,7 @@ import com.forme.shop.config.jwt.TokenBlacklistService;
 import com.forme.shop.member.dto.MemberRequestDto;
 import com.forme.shop.member.entity.Member;
 import com.forme.shop.member.repository.MemberRepository;
+import com.forme.shop.order.repository.OrderRepository;
 import org.junit.jupiter.api.Test;
 import org.springframework.dao.IncorrectResultSizeDataAccessException;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -22,7 +23,7 @@ import static org.mockito.Mockito.*;
 class MemberServiceEmailCaseTest {
 
     private MemberService newService(MemberRepository memberRepository, PasswordEncoder passwordEncoder) {
-        return new MemberService(memberRepository, passwordEncoder,
+        return new MemberService(memberRepository, mock(OrderRepository.class), passwordEncoder,
                 mock(JwtUtil.class), mock(TokenBlacklistService.class), new LoginAttemptService());
     }
 

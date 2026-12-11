@@ -808,6 +808,12 @@ src/main/java/com/forme/shop/
 - **해결**: 다른 필수 시크릿들과 동일하게 `${TOSS_CLIENT_KEY}`/`${TOSS_SECRET_KEY}`로 기본값을 제거.
 - **검증**: `application.yml`은 git에 포함되지 않는 서버 전용 설정 파일(.gitignore)이라 별도 유닛 테스트 대상은 아님. 운영 서버의 systemd 서비스(`forme.service`)에 두 환경변수가 이미 설정돼 있는 것을 먼저 확인한 뒤 적용해, 이번 변경으로 기동이 실패할 위험이 없음을 확인. 배포(서버 중지 → 빌드 → 재시작) 후 운영 환경 정상(HTTP 200), 재기동 로그에 에러 없음 확인.
 
+### 관리자가 수동 지정한 회원 등급을 다시 자동 계산으로 되돌릴 방법이 없었음 (2026.12.11)
+- **문제**: 관리자가 `changeGrade()`로 등급을 수동 지정하면 `Member.gradeManual=true`가 되고, 그 뒤로는 `OrderService.updateMemberGrade()`의 구매액 기반 자동 재계산이 `gradeManual=false` 조건에 걸려 이 회원을 영구히 건너뛰었음(다른 방향에서 버그를 찾다가 발견). 수동 지정을 되돌려 다시 자동 계산을 받게 할 방법이 DB를 직접 고치는 것 말고는 전혀 없었음.
+- **해결**: 누적구매액→등급 매핑 기준을 `GradeCalculator`(신규 공유 유틸)로 추출해 `OrderService.updateMemberGrade()`와 새 기능이 같은 기준을 쓰도록 통일. `MemberService.resetGradeToAutomatic(id)`를 추가해 `gradeManual`을 끄고, 결제완료·취소되지 않은 주문만 집계한 구매액으로 즉시 등급을 재설정. `AdminController`에 `PATCH /api/admin/members/{id}/grade/auto` 엔드포인트로 노출.
+- **교차검증에서 확인한 것**(두 차례): ① 처음엔 `findById`로 읽은 엔티티에 setter만 호출하고 끝내는 방식(더티체킹 전체 컬럼 UPDATE)이었는데, `OrderService.updateMemberGrade()`가 이미 겪고 고친 것과 같은 문제(그 사이 다른 요청이 커밋한 phone/address 등 다른 필드를 덮어쓸 위험)가 재발하는 것을 발견 — `MemberRepository.resetGradeManual()`(grade/gradeManual 두 컬럼만 바꾸는 원자적 UPDATE)로 교체. ② `updateMemberGrade()`가 쓰는 `PESSIMISTIC_WRITE` 락 없이 동작해 관리자의 리셋과 주문완료가 거의 동시에 겹치면 둘 중 나중에 커밋한 쪽이 이기는 정도의 레이스가 남아있으나, 관리자가 수동으로 누르는 저빈도 액션이고 다음 주문에서 결국 정정되는 기존 방침과 같은 수준이라 보류. ③ 이번 범위 밖으로, `changeGrade()` 자체도 여전히 같은 종류의 전체 컬럼 덮어쓰기 위험을 갖고 있음을 참고로 확인(다음 작업 후보).
+- **검증**: 새 유닛 테스트(`GradeCalculatorTest` — 경계값 7개 케이스, `MemberServiceGradeResetTest` — 취소된 주문 제외 집계로 올바른 등급 재설정 확인 + 관리자 아닌 호출 거부 확인, 전부 Mockito 모킹 — 실제 DB 없음) 통과. 생성자 시그니처가 바뀌어 함께 갱신해야 했던 기존 `MemberServiceEmailCaseTest`도 재확인. 배포(서버 중지 → 빌드 → 재시작) 후 운영 환경 정상(HTTP 200), 재기동 로그에 에러 없음 확인.
+
 ## 빌드 및 배포
 
 ```bash
