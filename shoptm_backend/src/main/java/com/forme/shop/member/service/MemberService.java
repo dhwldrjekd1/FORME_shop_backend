@@ -284,14 +284,17 @@ public class MemberService {
         if (grade == null || !VALID_GRADES.contains(grade)) {
             throw new IllegalArgumentException("올바르지 않은 등급입니다.");
         }
-        Member member = memberRepository.findById(id)
-                .orElseThrow(() -> new IllegalArgumentException("존재하지 않는 회원입니다."));
-        member.setGrade(grade);
-        // 관리자가 등급을 직접 지정했다는 것을 남겨, 이후 주문 완료 시 OrderService.
+        if (!memberRepository.existsById(id)) {
+            throw new IllegalArgumentException("존재하지 않는 회원입니다.");
+        }
+        // grade/gradeManual 두 컬럼만 원자적으로 바꿔, findById+setter(더티체킹 전체 컬럼
+        // UPDATE)로 인해 그 사이 다른 요청이 커밋한 다른 필드를 덮어쓰는 것을 막는다
+        // (MemberRepository.setGradeManual 주석 참고 — resetGradeManual을 만들며 같은 패턴이
+        // 여기도 남아있던 것을 발견). gradeManual=true로 남겨, 이후 주문 완료 시 OrderService.
         // updateMemberGrade()의 구매액 기반 자동 재계산이 이 값을 덮어쓰지 않게 한다
         // (Member.gradeManual 필드 주석 참고 — 교차검증에서 "관리자가 VIP로 올려줘도 다음
         // 결제 한 번에 자동으로 되돌아간다"는 지적을 받아 추가).
-        member.setGradeManual(true);
+        memberRepository.setGradeManual(id, grade);
     }
 
     // 관리자 - changeGrade()로 수동 지정해둔 등급을 다시 구매액 기반 자동 계산으로 되돌린다.

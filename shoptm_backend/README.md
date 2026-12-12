@@ -814,6 +814,12 @@ src/main/java/com/forme/shop/
 - **교차검증에서 확인한 것**(두 차례): ① 처음엔 `findById`로 읽은 엔티티에 setter만 호출하고 끝내는 방식(더티체킹 전체 컬럼 UPDATE)이었는데, `OrderService.updateMemberGrade()`가 이미 겪고 고친 것과 같은 문제(그 사이 다른 요청이 커밋한 phone/address 등 다른 필드를 덮어쓸 위험)가 재발하는 것을 발견 — `MemberRepository.resetGradeManual()`(grade/gradeManual 두 컬럼만 바꾸는 원자적 UPDATE)로 교체. ② `updateMemberGrade()`가 쓰는 `PESSIMISTIC_WRITE` 락 없이 동작해 관리자의 리셋과 주문완료가 거의 동시에 겹치면 둘 중 나중에 커밋한 쪽이 이기는 정도의 레이스가 남아있으나, 관리자가 수동으로 누르는 저빈도 액션이고 다음 주문에서 결국 정정되는 기존 방침과 같은 수준이라 보류. ③ 이번 범위 밖으로, `changeGrade()` 자체도 여전히 같은 종류의 전체 컬럼 덮어쓰기 위험을 갖고 있음을 참고로 확인(다음 작업 후보).
 - **검증**: 새 유닛 테스트(`GradeCalculatorTest` — 경계값 7개 케이스, `MemberServiceGradeResetTest` — 취소된 주문 제외 집계로 올바른 등급 재설정 확인 + 관리자 아닌 호출 거부 확인, 전부 Mockito 모킹 — 실제 DB 없음) 통과. 생성자 시그니처가 바뀌어 함께 갱신해야 했던 기존 `MemberServiceEmailCaseTest`도 재확인. 배포(서버 중지 → 빌드 → 재시작) 후 운영 환경 정상(HTTP 200), 재기동 로그에 에러 없음 확인.
 
+### 관리자 등급 수동 지정(changeGrade)도 전체 컬럼 덮어쓰기 위험을 그대로 갖고 있었음 (2026.12.12)
+- **문제**: 바로 앞서 `resetGradeToAutomatic()`을 고치며 발견한 것과 같은 패턴이 `MemberService.changeGrade()`에도 그대로 남아있었음(다른 방향에서 버그를 찾다가 발견). `findById`로 읽은 엔티티에 `setGrade`/`setGradeManual`만 호출하고 끝내면, Hibernate 더티체킹이 변경된 두 컬럼만이 아니라 매핑된 모든 컬럼을 그대로 UPDATE한다 — 관리자가 등급을 수동 지정하는 사이 회원이 직접 자기 프로필(전화번호/주소 등)을 수정해 먼저 커밋하면, 그 변경이 조용히 예전 값으로 되돌아갈 수 있었음.
+- **해결**: `MemberRepository.setGradeManual(id, grade)`(grade/gradeManual 두 컬럼만 바꾸는 원자적 UPDATE, `resetGradeManual`과 대칭) 추가. `changeGrade()`를 `findById`+setter 대신 `existsById` 존재확인 + 이 원자적 UPDATE로 교체.
+- **교차검증에서 확인한 것**: 호출부(`AdminController`)는 반환값 없는 단순 위임이라 영향 없음, 예외 타입/메시지(`존재하지 않는 회원입니다.`)도 그대로 유지됨.
+- **검증**: 새 유닛 테스트(`MemberServiceChangeGradeTest`, Mockito로 `MemberRepository` 모킹 — 실제 DB 없음)로 정상 저장 시 원자적 UPDATE만 호출되고 `findById`/`save`는 호출 안 되는 것, 잘못된 등급값·존재하지 않는 회원·관리자 아닌 호출이 모두 거부되는 것 — 4개 케이스 모두 통과. 배포(서버 중지 → 빌드 → 재시작) 후 운영 환경 정상(HTTP 200), 재기동 로그에 에러 없음 확인.
+
 ## 빌드 및 배포
 
 ```bash
