@@ -1394,8 +1394,10 @@ ALTER TABLE ONLY public.faq
 -- Name: member member_email_key; Type: CONSTRAINT; Schema: public; Owner: postgres
 --
 
-ALTER TABLE ONLY public.member
-    ADD CONSTRAINT member_email_key UNIQUE (email);
+--
+-- member_email_key(email 컬럼 전체 범위 유니크 제약)는 더 이상 존재하지 않음 — 아래
+-- member_email_lower_active_uk로 대체되며 DROP됨. 이유는 그 인덱스 설명 참고.
+--
 
 
 --
@@ -1407,24 +1409,25 @@ ALTER TABLE ONLY public.member
 
 
 --
--- Name: member_email_lower_uk; Type: INDEX; Schema: public; Owner: postgres
+-- Name: member_email_lower_active_uk; Type: INDEX; Schema: public; Owner: postgres
 --
--- MemberRepository.findByEmailIgnoreCase/existsByEmailIgnoreCase가 "LOWER(email) = LOWER(?)"로
--- 비교해서, email 컬럼의 기존 유니크 btree 인덱스(member_email_key)로는 이 비교를 못 타
--- 전체 스캔이 됐었다(교차검증에서 발견 — 로그인/가입 중복확인 양쪽 다 그 비교를 거침). 처음엔
--- 조회 성능만을 위한 일반 인덱스(member_email_lower_idx)로 추가했는데, email 자체의 유니크
--- 제약(member_email_key)은 여전히 대소문자를 구분해서, 대소문자만 다른 같은 이메일로 동시에
--- 가입하는 레이스(MemberService.register()의 existsByEmailIgnoreCase 중복확인과 save() 사이
--- TOCTOU)가 성공하면 계정이 2개 생길 수 있고, 그 뒤로는 findByEmailIgnoreCase가 행을 2개
--- 돌려받아 IncorrectResultSizeDataAccessException으로 로그인이 계속 깨지는 문제가 있었다
--- (MemberService.authenticate() 주석 참고). 조회 성능용 인덱스를 유니크 인덱스로 바꿔 이
--- 레이스 자체를 DB가 막도록 한다 — 비교식이 동일하므로 인덱스는 그대로 재사용되고, email의
--- 기존 유니크 제약(대소문자 구분)은 이제 이 인덱스가 포함하므로 중복되지만 그대로 둔다.
+-- 탈퇴(isActive=false)한 회원이 같은 이메일로 재가입할 수 있어야 한다는 정책 결정(다른
+-- 방향에서 버그를 찾다가 발견 — 예전엔 이메일 중복 제약이 활성/비활성을 구분하지 않아
+-- 탈퇴한 회원의 이메일이 영구히 재사용 불가능했음)에 따라, 이메일 유니크 제약의 범위를
+-- "활성 회원"으로만 좁힌다. 예전엔 member_email_key(email 컬럼 전체, 대소문자 구분)와
+-- member_email_lower_uk(LOWER(email) 전체, 대소문자 무시) 두 제약이 전체 행을 대상으로
+-- 겹쳐 있었는데, 활성 회원끼리만 겹치지 않으면 되므로 WHERE is_active = true 부분 인덱스
+-- 하나로 통합한다 — 같은 이메일로 탈퇴 계정과 재가입한 활성 계정이 공존할 수 있게 하면서도
+-- 활성 계정끼리는(그리고 대소문자만 다른 경우도) 여전히 중복을 막는다.
+-- MemberRepository.findAllByEmailIgnoreCase/existsByEmailIgnoreCaseAndIsActiveTrue,
+-- MemberService.register()/authenticate() 참고.
 --
--- 적용 전 과거 데이터에 이미 대소문자만 다른 중복 이메일이 있으면 이 인덱스 생성이 그 중복을
--- 가리키는 오류로 실패한다 — 그런 행이 있다면 먼저 수동으로 정리해야 한다.
+-- 적용 전 과거 데이터에 이미 활성 회원끼리 대소문자만 다른 중복 이메일이 있으면 이 인덱스
+-- 생성이 그 중복을 가리키는 오류로 실패한다 — 그런 행이 있다면 먼저 수동으로 정리해야 한다.
 
-CREATE UNIQUE INDEX member_email_lower_uk ON public.member (lower((email)::text));
+ALTER TABLE ONLY public.member DROP CONSTRAINT IF EXISTS member_email_key;
+DROP INDEX IF EXISTS member_email_lower_uk;
+CREATE UNIQUE INDEX member_email_lower_active_uk ON public.member (lower((email)::text)) WHERE is_active = true;
 
 
 --

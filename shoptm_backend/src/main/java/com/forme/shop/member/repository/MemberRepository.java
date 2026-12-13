@@ -23,16 +23,28 @@ public interface MemberRepository extends JpaRepository<Member, Long> {
     // "User@Test.com"으로 했는데 "user@test.com"으로 로그인하면 비밀번호가 맞아도 거부되고,
     // 그게 반복되면 LoginAttemptService 잠금까지 걸림). IgnoreCase는 Spring Data가 양쪽에
     // LOWER()를 적용해 비교하므로, 과거에 이미 다른 대소문자로 저장된 기존 데이터도 마이그레이션
-    // 없이 그대로 매치된다. 가입 시점의 동시 중복 생성(TOCTOU) 자체는 이 쿼리가 아니라 DB의
-    // member_email_lower_uk 유니크 인덱스(shoptm.sql — LOWER(email) 기준)가 막는다.
+    // 없이 그대로 매치된다.
+    // DataInitializer(관리자 계정 조회) 전용 — 관리자는 탈퇴 재가입 대상이 아니라 단일 결과를
+    // 가정해도 안전하다. 일반 로그인은 탈퇴 후 같은 이메일로 재가입한 경우를 다뤄야 해서
+    // findAllByEmailIgnoreCase를 쓴다(MemberService.authenticate() 참고).
     Optional<Member> findByEmailIgnoreCase(String email);
 
-    // 회원가입 시 이메일 중복 여부 확인 — 대소문자만 다른 이메일로 재가입해 같은 사람이
-    // 계정을 두 개 갖게 되는 것을 findByEmailIgnoreCase와 동일한 기준으로 막는다. 이 확인과
-    // save() 사이의 TOCTOU 레이스가 둘 다 통과시키는 경우는 member_email_lower_uk 유니크
-    // 인덱스가 최종 방어선 — MemberService.register()가 그 위반을 DataIntegrityViolationException
-    // 으로 받아 "이미 사용 중인 이메일입니다."로 안전하게 바꿔준다.
-    boolean existsByEmailIgnoreCase(String email);
+    // 로그인 조회 — 탈퇴(isActive=false)한 회원이 같은 이메일로 재가입하면, DB에는 그 이메일로
+    // 된 행이 2개 이상(탈퇴한 것 + 새로 가입한 것) 남을 수 있다. member_email_lower_uk가
+    // "활성 회원" 범위로만 유니크를 거는 부분 인덱스(shoptm.sql 참고)로 바뀌어 이게 정상
+    // 시나리오가 됐으므로, 단일 결과를 기대하는 findByEmailIgnoreCase 대신 전부 가져와 서비스
+    // 계층에서 비밀번호가 맞는 계정(본인)을 가려낸다(다른 방향에서 버그를 찾다가 발견 — 탈퇴
+    // 재가입을 허용하면서 이 조회도 같이 안 바꾸면, 재가입한 새 계정은 로그인 시도마다 단일
+    // 결과 기대가 깨져 매번 "서버 오류"로 떨어졌을 것).
+    List<Member> findAllByEmailIgnoreCase(String email);
+
+    // 회원가입 시 이메일 중복 여부 확인 — "활성 회원" 중에만 같은 이메일이 있는지 본다.
+    // 탈퇴(isActive=false)한 회원의 이메일은 재사용을 허용하므로(정책 결정 — MemberService.register()
+    // 주석 참고) 여기엔 안 걸린다. 이 확인과 save() 사이의 TOCTOU 레이스가 둘 다 통과시키는
+    // 경우는 member_email_lower_uk 부분 유니크 인덱스(활성 회원 범위, shoptm.sql 참고)가
+    // 최종 방어선 — MemberService.register()가 그 위반을 DataIntegrityViolationException으로
+    // 받아 "이미 사용 중인 이메일입니다."로 안전하게 바꿔준다.
+    boolean existsByEmailIgnoreCaseAndIsActiveTrue(String email);
 
     // 정지/탈퇴된 회원 목록 — 서버 기동 시 TokenBlacklistInitializer가 이걸 읽어
     // 메모리 블랙리스트를 복원하는 데 사용 (재배포로 밴 기록이 풀리는 것 방지)

@@ -13,7 +13,6 @@ import com.forme.shop.order.repository.OrderRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.DataIntegrityViolationException;
-import org.springframework.dao.IncorrectResultSizeDataAccessException;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.security.access.AccessDeniedException;
@@ -39,8 +38,12 @@ public class MemberService {
     @Transactional
     public MemberResponseDto register(MemberRequestDto.Register dto) {
 
-        // 이메일 중복 체크 (대소문자 무시 — MemberRepository.existsByEmailIgnoreCase 참고)
-        if (memberRepository.existsByEmailIgnoreCase(dto.getEmail())) {
+        // 이메일 중복 체크 (대소문자 무시, 활성 회원만 — MemberRepository.
+        // existsByEmailIgnoreCaseAndIsActiveTrue 참고). 탈퇴한 회원의 이메일은 새 계정으로
+        // 재가입할 수 있게 허용한다(정책 결정 — 탈퇴 기록/주문이력은 예전 계정에 그대로 남고,
+        // 재가입은 완전히 별개의 새 계정이 된다). isActive 조건 없이 전체를 봤다면 탈퇴한
+        // 회원의 이메일이 영구히 재사용 불가능했을 것(다른 방향에서 버그를 찾다가 발견).
+        if (memberRepository.existsByEmailIgnoreCaseAndIsActiveTrue(dto.getEmail())) {
             throw new IllegalArgumentException("이미 사용 중인 이메일입니다.");
         }
 
@@ -141,34 +144,29 @@ public class MemberService {
     // 이메일/비밀번호/활성 여부만 확인하고 그 회원을 반환한다 — 실패하면 항상
     // IllegalArgumentException(메시지는 각 케이스별)을 던진다.
     private Member authenticate(MemberRequestDto.Login dto) {
-        // 이메일로 회원 조회 (대소문자 무시 — MemberRepository.findByEmailIgnoreCase 참고).
-        // DB의 member_email_lower_uk 유니크 인덱스(shoptm.sql — LOWER(email) 기준)가 대소문자만
-        // 다른 중복 가입을 막아주므로 새로 이런 중복이 생기지는 않지만, 그 인덱스가 추가되기
-        // 전에 이미 대소문자만 다르게 저장돼 있던 레거시 데이터가 있다면 findByEmailIgnoreCase가
-        // 단일 결과를 기대하는 Optional에 행을 2개 돌려줘 IncorrectResultSizeDataAccessException을
-        // 던질 수 있다(교차검증에서 발견). GlobalExceptionHandler의 Exception.class 캐치올이
-        // 잡아 500 자체는 안전하게 처리되지만, 그 메시지는 일반적인 "서버 오류" 안내라
-        // "이메일/비밀번호가 틀렸다"는 로그인 실패와 구분돼 버린다(로그인 실패 처리 흐름 —
-        // recordFailure/잠금 카운트 등 — 도 안 타게 됨). 이 레거시 데이터 케이스도 평소 로그인
-        // 실패와 똑같이(같은 메시지, 같은 실패 카운트 흐름) 처리되도록 방어적으로 잡아둔다.
-        Member member;
-        try {
-            member = memberRepository.findByEmailIgnoreCase(dto.getEmail())
-                    .orElseThrow(() -> new IllegalArgumentException("이메일 또는 비밀번호가 틀렸습니다."));
-        } catch (IncorrectResultSizeDataAccessException e) {
-            log.error("이메일 '{}'에 대소문자만 다른 중복 계정이 존재해 로그인을 처리할 수 없습니다. DB 정리가 필요합니다.", dto.getEmail());
-            throw new IllegalArgumentException("이메일 또는 비밀번호가 틀렸습니다.");
-        }
+        // 이메일로 회원 조회 (대소문자 무시 — MemberRepository.findAllByEmailIgnoreCase 참고).
+        // 탈퇴한 회원이 같은 이메일로 재가입을 허용하면서(register() 참고) 같은 이메일로 행이
+        // 2개 이상(탈퇴한 것 + 재가입한 것) 있는 게 정상 상황이 됐다 — 단일 결과를 기대하는
+        // findByEmailIgnoreCase를 그대로 썼다면 재가입한 회원은 로그인할 때마다
+        // IncorrectResultSizeDataAccessException으로 매번 "서버 오류"가 났을 것(다른 방향에서
+        // 버그를 찾다가 발견). 후보를 전부 가져와 비밀번호가 맞는 계정(진짜 본인)을 가려낸다 —
+        // 보통은 활성 계정 하나만 비밀번호가 맞겠지만, 탈퇴한 계정의 비밀번호를 그대로 입력해도
+        // 그 계정을 찾아내 아래 활성 여부 체크로 "사용할 수 없는 계정입니다"를 안내할 수 있다.
+        // findAllByEmailIgnoreCase는 정렬을 보장하지 않으므로, 비밀번호가 맞는 후보가 여러 개면
+        // (재가입 시 예전과 같은 비밀번호를 그대로 쓰는 흔한 경우 — 탈퇴 계정과 재가입 활성
+        // 계정이 같은 평문 비밀번호를 쓰면 둘 다 matches()가 true) DB가 우연히 반환한 순서에
+        // 따라 탈퇴 계정이 먼저 뽑혀 정상 로그인이 간헐적으로 "사용할 수 없는 계정입니다"로
+        // 실패할 수 있었다(교차검증에서 발견). isActive=true인 후보를 항상 우선하도록 정렬해,
+        // 활성 계정이 있으면 반드시 그걸 고르게 한다.
+        Member member = memberRepository.findAllByEmailIgnoreCase(dto.getEmail()).stream()
+                .filter(m -> passwordEncoder.matches(dto.getPassword(), m.getPassword()))
+                .max(java.util.Comparator.comparing(Member::getIsActive))
+                .orElseThrow(() -> new IllegalArgumentException("이메일 또는 비밀번호가 틀렸습니다."));
 
-        // 비밀번호 검증을 계정 활성 여부보다 먼저 확인한다 — 순서가 바뀌어 있으면, 비밀번호를
-        // 전혀 몰라도 아무 값이나 넣어 "사용할 수 없는 계정입니다"가 뜨는지만 보고 그 이메일이
-        // 정지/탈퇴된 계정인지 알아낼 수 있는 계정 상태 열거(enumeration) 통로가 생긴다.
-        // 비밀번호가 맞아야만(=그 계정의 진짜 소유자여야만) 활성 여부를 알려주도록 순서를 바꿈.
-        if (!passwordEncoder.matches(dto.getPassword(), member.getPassword())) {
-            throw new IllegalArgumentException("이메일 또는 비밀번호가 틀렸습니다.");
-        }
-
-        // 탈퇴/강퇴 회원 체크
+        // 탈퇴/강퇴 회원 체크 — 비밀번호가 맞은 뒤에만 활성 여부를 알려준다. 순서가 바뀌면,
+        // 비밀번호를 전혀 몰라도 아무 값이나 넣어 "사용할 수 없는 계정입니다"가 뜨는지만 보고
+        // 그 이메일이 정지/탈퇴된 계정인지 알아낼 수 있는 계정 상태 열거(enumeration) 통로가
+        // 생긴다.
         if (!member.getIsActive()) {
             throw new IllegalArgumentException("사용할 수 없는 계정입니다.");
         }

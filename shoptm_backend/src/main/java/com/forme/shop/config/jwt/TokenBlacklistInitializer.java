@@ -37,10 +37,19 @@ public class TokenBlacklistInitializer {
         List<Member> deactivated = memberRepository.findByIsActiveFalseAndDeactivatedAtIsNotNull();
         if (deactivated.isEmpty()) return;
 
+        // 탈퇴한 회원이 같은 이메일로 재가입한 뒤 다시 탈퇴하면, 같은 이메일을 가진 비활성
+        // 회원 행이 2개 이상 생길 수 있다(MemberService.register() 참고 — 탈퇴 회원의 이메일
+        // 재사용을 허용하는 정책 변경으로 처음 가능해진 상태). 병합 함수 없는 toMap은 키가
+        // 중복되면 IllegalStateException을 던져 이 메서드가 @PostConstruct라 애플리케이션
+        // 기동 자체가 실패한다(다른 방향에서 버그를 찾다가 발견). 같은 이메일이 여러 번이면
+        // 가장 늦게(최근에) 탈퇴한 시각만 남긴다 — TokenBlacklistService가 "이 시각 이전 토큰
+        // 전부 무효" 기준으로 쓰므로, 더 오래된 탈퇴 시각이 남으면 그 사이에 발급된 토큰(예:
+        // 재가입 후 다시 탈퇴하기 전 로그인한 세션)이 재시작 후 다시 유효해지는 구멍이 생긴다.
         Map<String, Instant> cutoffsByEmail = deactivated.stream()
                 .collect(Collectors.toMap(
                         Member::getEmail,
-                        m -> m.getDeactivatedAt().atZone(ZoneId.systemDefault()).toInstant()
+                        m -> m.getDeactivatedAt().atZone(ZoneId.systemDefault()).toInstant(),
+                        (earlier, later) -> later.isAfter(earlier) ? later : earlier
                 ));
         tokenBlacklistService.restoreRevocations(cutoffsByEmail);
         log.info("✅ 정지/탈퇴 회원 {}명의 토큰 무효화 상태를 복원했습니다.", deactivated.size());
