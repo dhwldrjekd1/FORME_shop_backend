@@ -826,6 +826,11 @@ src/main/java/com/forme/shop/
 - **교차검증에서 확인한 것**(세 차례): ① 같은 이메일로 탈퇴를 여러 번 반복(탈퇴→재가입→재탈퇴)하면 비활성 회원 행이 2개 이상 생기는데, `TokenBlacklistInitializer.restoreRevocations()`의 `Collectors.toMap`이 병합 함수 없이 키 중복 시 예외를 던져 `@PostConstruct`에서 애플리케이션 기동 자체가 실패하는 회귀를 발견 — 병합 함수로 "가장 늦은(최신) 탈퇴 시각"만 남기도록 수정(더 이른 시각이 남으면 그 사이 발급된 토큰이 재시작 후 다시 유효해지는 보안 구멍이 생기므로, 반드시 최신 시각이어야 함). ② 재가입 시 예전과 같은 비밀번호를 그대로 쓰면 탈퇴 계정과 재가입 계정 둘 다 비밀번호가 "맞는" 상태가 되는데, 후보 중 아무거나 고르는 `findFirst()`는 DB가 우연히 탈퇴 계정을 먼저 반환하면 활성 계정이 있는데도 로그인이 간헐적으로 실패시킬 수 있어 — `isActive`를 우선하는 `max(Comparator.comparing(...))`로 교체. ③ 관리자 회원 검색 화면에 같은 이메일을 가진 행이 여러 번 보일 수 있지만 치명적이지 않아 범위 밖으로 남김.
 - **검증**: 새/수정 유닛 테스트(`MemberServiceEmailCaseTest` — 탈퇴+재가입 공존 시 활성 계정으로 로그인, 탈퇴 계정 비밀번호는 "사용할 수 없는 계정입니다" 안내, 같은 비밀번호를 공유해도 활성 계정이 선택되는 것; `TokenBlacklistInitializerTest` — 같은 이메일 중복 탈퇴 기록에도 기동이 실패하지 않고 최신 시각만 남는 것, 전부 Mockito 모킹 — 실제 DB 없음) 통과. 안전한 순서(코드 먼저 배포 → DDL은 그 다음, 기존 제약이 과도기 동안 재가입을 안전하게 막아줌)에 따라 코드 먼저 배포. 적용 전 `SELECT lower(email) FROM member WHERE is_active = true GROUP BY lower(email) HAVING count(*) > 1;`로 활성 회원끼리 중복 이메일이 없음을 먼저 확인(0 rows) 후, 운영 DB에 `ALTER TABLE ... DROP CONSTRAINT member_email_key`/`DROP INDEX member_email_lower_uk`/`CREATE UNIQUE INDEX member_email_lower_active_uk ...` 직접 반영 완료, `\di member_email*`로 `member_email_lower_active_uk` 하나만 남은 것 확인. 운영 환경 정상(HTTP 200) 확인.
 
+### 장바구니 사이즈 값이 컬럼 길이를 넘으면 500이 그대로 노출됨 (2026.12.14)
+- **문제**: `Cart.size`가 `@Column(length=20)`인데 `CartRequestDto.Add.size`에는 길이 검증이 전혀 없었음(다른 방향에서 버그를 찾다가 발견). 로그인한 일반 회원이 호출 가능한 장바구니 담기 API에서 20자를 넘는 size 값을 보내면 `DataIntegrityViolationException`이 `GlobalExceptionHandler`의 `Exception.class` 캐치올로 떨어져 500으로 노출될 수 있었음.
+- **해결**: `CartRequestDto.Add.size`에 컬럼 길이와 동일한 `@Size(max=20)` 검증 추가. 컨트롤러에는 이미 `@Valid`가 적용돼 있어 바로 400으로 막힘.
+- **검증**: 새 유닛 테스트(`CartRequestDtoValidationTest`, Validator 직접 호출 — HTTP/DB 없음)로 21자는 거부, 정확히 20자는 통과, size 없음도 통과 — 3개 케이스 모두 통과. 배포(서버 중지 → 빌드 → 재시작) 후 운영 환경 정상(HTTP 200), 재기동 로그에 에러 없음 확인.
+
 ## 빌드 및 배포
 
 ```bash

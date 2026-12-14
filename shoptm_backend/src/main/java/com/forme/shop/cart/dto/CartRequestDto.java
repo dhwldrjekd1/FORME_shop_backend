@@ -3,6 +3,7 @@ package com.forme.shop.cart.dto;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Size;
 import lombok.Getter;
 import lombok.Setter;
 
@@ -23,6 +24,11 @@ public class CartRequestDto {
         @Max(value = 999, message = "수량은 999개 이하여야 합니다.")
         private Integer quantity;  // 담을 수량
 
+        // Cart.size는 @Column(length=20) — 검증 없이 그대로 두면 일반 회원이 호출 가능한
+        // 장바구니 담기 API에서 20자를 넘는 size를 보냈을 때 DataIntegrityViolationException이
+        // GlobalExceptionHandler의 Exception.class 캐치올로 떨어져 500으로 노출됐다(다른
+        // 방향에서 버그를 찾다가 발견). 컬럼 길이와 동일한 상한을 걸어 400으로 먼저 막는다.
+        @Size(max = 20, message = "사이즈 값이 너무 깁니다.")
         private String size;       // 선택한 사이즈
     }
 
