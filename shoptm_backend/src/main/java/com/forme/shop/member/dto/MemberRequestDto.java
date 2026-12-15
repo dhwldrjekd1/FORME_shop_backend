@@ -59,7 +59,14 @@ public class MemberRequestDto {
         @DecimalMax(value = "200", message = "몸무게는 200kg 이하여야 합니다.")
         private Double weight;     // 몸무게 (kg) - 필수
 
-        @NotBlank(message = "선호 핏을 선택해주세요.")
+        // 검증 없이 그대로 저장하면 임의의 문자열(오타 등)이 들어갈 수 있었다(다른 방향에서
+        // 버그를 찾다가 발견) — SizeRecommendController 등 "slim/standard/wide" 셋 중 하나를
+        // 가정하는 로직에 엉뚱한 값이 들어가면 전부 "할인/보정 없음"과 동급으로 조용히
+        // 무시된다. @NotNull(null 거부)과 @Pattern(화이트리스트, null은 통과시키므로 서로
+        // 겹치는 입력이 없어 필드당 위반이 항상 최대 1개) 두 개로 나눈다 — 어차피 화이트리스트
+        // 자체가 빈 문자열/공백을 포함하지 않으므로 별도의 NotBlank는 필요 없다.
+        @NotNull(message = "선호 핏을 선택해주세요.")
+        @Pattern(regexp = "slim|standard|wide", message = "선호 핏은 slim, standard, wide 중 하나여야 합니다.")
         private String fit;        // 선호 핏 (slim, standard, wide) - 필수
     }
 
@@ -134,11 +141,12 @@ public class MemberRequestDto {
         @DecimalMax(value = "200", message = "몸무게는 200kg 이하여야 합니다.")
         private Double weight;
 
-        // fit은 Register에서도 실제로는 필수 검증이 없지만(주석만 "필수"), 마이페이지에서는
-        // 항상 고정된 값(slim/standard/wide) 중 하나를 고르는 버튼으로만 바뀌고 초기값도
-        // "standard"로 채워져 있어(MyPageView.vue) 공백으로 전송될 일이 없다 — phone과 달리
-        // 실제로 빈 문자열이 저장돼 있을 걱정이 없으므로 공백 거부를 적용한다.
-        @Pattern(regexp = "(?sU).*\\S.*", message = "핏을 선택해주세요.")
+        // Register.fit과 동일한 화이트리스트(slim/standard/wide) — null이면 "변경 안 함"으로
+        // 통과시키고(선택 입력), 값을 보냈다면 이 세 값 중 하나여야 한다. 예전엔 "공백이 아님"만
+        // 확인해서 화이트리스트 밖의 임의 문자열(오타 등)이 그대로 저장될 수 있었다(다른 방향에서
+        // 버그를 찾다가 발견) — SizeRecommendController 등 이 값을 가정하는 로직에 엉뚱한
+        // 값이 들어가면 조용히 무시된다.
+        @Pattern(regexp = "slim|standard|wide", message = "선호 핏은 slim, standard, wide 중 하나여야 합니다.")
         private String fit;
     }
 

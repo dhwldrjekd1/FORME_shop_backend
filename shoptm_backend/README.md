@@ -831,6 +831,11 @@ src/main/java/com/forme/shop/
 - **해결**: `CartRequestDto.Add.size`에 컬럼 길이와 동일한 `@Size(max=20)` 검증 추가. 컨트롤러에는 이미 `@Valid`가 적용돼 있어 바로 400으로 막힘.
 - **검증**: 새 유닛 테스트(`CartRequestDtoValidationTest`, Validator 직접 호출 — HTTP/DB 없음)로 21자는 거부, 정확히 20자는 통과, size 없음도 통과 — 3개 케이스 모두 통과. 배포(서버 중지 → 빌드 → 재시작) 후 운영 환경 정상(HTTP 200), 재기동 로그에 에러 없음 확인.
 
+### 선호 핏(fit)에 화이트리스트 검증이 없어 임의 문자열이 그대로 저장될 수 있었음 (2026.12.15)
+- **문제**: `MemberRequestDto.Register.fit`은 "공백만 아니면" 통과(`@NotBlank`), `Update.fit`도 "보냈다면 공백만 아니면" 통과(`@Pattern(".*\\S.*")`)였을 뿐, 실제 유효한 값인 "slim/standard/wide" 중 하나인지는 전혀 확인하지 않았음(다른 방향에서 버그를 찾다가 발견). API를 직접 호출하면 오타나 임의 문자열이 그대로 저장될 수 있었고, 이 값을 가정하는 사이즈 추천 로직 등에서 조용히 "보정 없음"과 동급으로 무시됐음.
+- **해결**: 두 DTO의 `fit` 필드에 화이트리스트 검증(`@Pattern(regexp = "slim|standard|wide")`)을 추가. `Register`는 필수 입력이라 `@NotNull` + 화이트리스트 `@Pattern`(둘은 겹치는 실패 조건이 없어 필드당 위반이 항상 1개), `Update`는 선택 입력이라 화이트리스트 `@Pattern` 하나만(null은 "변경 안 함"으로 그대로 통과).
+- **검증**: 새 유닛 테스트(`MemberRequestDtoFitWhitelistTest`, Validator 직접 호출 — HTTP/DB 없음)로 화이트리스트 밖 값 거부, 세 값 모두 통과, Register에서 누락 시 거부, Update에서 누락은 통과 — 5개 케이스 모두 통과. 프론트(SignupView.vue/MyPageView.vue/DetailView.vue)가 실제로 보내는 값도 이 화이트리스트와 일치함을 교차검증에서 확인. 배포(서버 중지 → 빌드 → 재시작) 후 운영 환경 정상(HTTP 200), 재기동 로그에 에러 없음 확인.
+
 ## 빌드 및 배포
 
 ```bash
