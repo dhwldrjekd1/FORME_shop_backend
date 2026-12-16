@@ -694,6 +694,14 @@ public class OrderService {
         Long orderId = orders.getId();
 
         if ("CANCELLED".equals(dto.getStatus())) {
+            // 이미 배송완료(DELIVERED)된 주문은 반품/배송비 차감 같은 별도 절차 없이 그대로
+            // 전액환불+재고복구가 자동 실행되는 것을 막는다(다른 방향에서 버그를 찾다가 발견한
+            // 정책 공백 — 사용자 확인 후 "DELIVERED는 취소 자체를 막는다"로 결정). 여기서
+            // 먼저 명확한 메시지로 막고, orderRepository.cancelIfNotCancelled의 WHERE절에도
+            // 같은 조건을 넣어 그 사이의 TOCTOU까지 방어한다.
+            if ("DELIVERED".equals(orders.getStatus())) {
+                throw new IllegalArgumentException("배송 완료된 주문은 취소할 수 없습니다. 반품/환불 절차를 이용해주세요.");
+            }
             // 재고는 주문 생성 시점에 이미 차감돼 있으므로, 취소가 아니던 주문이 취소로
             // 바뀔 때(회원 본인 취소 cancelOrder()와 동일하게) 재고를 복구해야 함.
             // CANCELLED로의 전이 자체를 원자적 조건부 UPDATE로 처리해서, 같은 주문에 대한

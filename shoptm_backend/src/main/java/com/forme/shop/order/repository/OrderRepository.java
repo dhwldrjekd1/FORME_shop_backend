@@ -24,8 +24,15 @@ public interface OrderRepository extends JpaRepository<Orders, Long> {
 
     // 관리자 상태변경용: CANCELLED가 아니었던 주문만 원자적으로 CANCELLED로 전이한다.
     // (관리자는 PAID 외의 상태에서도 취소 처리할 수 있어 cancelIfPaid보다 조건이 느슨함)
+    // DELIVERED(배송완료)는 제외한다 — 반품/배송비 차감 같은 별도 절차 없이 그대로
+    // 전액환불+재고복구가 자동 실행되던 정책 공백(다른 방향에서 버그를 찾다가 발견). 이미
+    // 배송이 끝난 주문은 이 경로로 취소할 수 없고 반품 절차(이 레포 범위 밖)를 거쳐야 한다.
+    // OrderService.doUpdateOrderStatus()가 호출 전에 미리 읽은 상태로 먼저 막아 관리자에게
+    // 명확한 메시지를 주지만, 그 확인과 이 UPDATE 사이의 TOCTOU(그 사이 배송완료로 바뀌는
+    // 경우)까지 막으려면 이 WHERE절에도 같은 조건이 있어야 한다.
     @Modifying(clearAutomatically = true)
-    @Query("UPDATE Orders o SET o.status = 'CANCELLED', o.updatedAt = CURRENT_TIMESTAMP WHERE o.id = :orderId AND o.status <> 'CANCELLED'")
+    @Query("UPDATE Orders o SET o.status = 'CANCELLED', o.updatedAt = CURRENT_TIMESTAMP " +
+           "WHERE o.id = :orderId AND o.status <> 'CANCELLED' AND o.status <> 'DELIVERED'")
     int cancelIfNotCancelled(@Param("orderId") Long orderId);
 
     // 방치된 PENDING 주문 자동만료용(OrderService.expireStalePendingOrder): "PENDING이고

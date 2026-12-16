@@ -836,6 +836,12 @@ src/main/java/com/forme/shop/
 - **해결**: 두 DTO의 `fit` 필드에 화이트리스트 검증(`@Pattern(regexp = "slim|standard|wide")`)을 추가. `Register`는 필수 입력이라 `@NotNull` + 화이트리스트 `@Pattern`(둘은 겹치는 실패 조건이 없어 필드당 위반이 항상 1개), `Update`는 선택 입력이라 화이트리스트 `@Pattern` 하나만(null은 "변경 안 함"으로 그대로 통과).
 - **검증**: 새 유닛 테스트(`MemberRequestDtoFitWhitelistTest`, Validator 직접 호출 — HTTP/DB 없음)로 화이트리스트 밖 값 거부, 세 값 모두 통과, Register에서 누락 시 거부, Update에서 누락은 통과 — 5개 케이스 모두 통과. 프론트(SignupView.vue/MyPageView.vue/DetailView.vue)가 실제로 보내는 값도 이 화이트리스트와 일치함을 교차검증에서 확인. 배포(서버 중지 → 빌드 → 재시작) 후 운영 환경 정상(HTTP 200), 재기동 로그에 에러 없음 확인.
 
+### 배송완료(DELIVERED)된 주문도 관리자가 제한 없이 취소→전액환불+재고복구할 수 있었음 (2026.12.16)
+- **문제**: `OrderRepository.cancelIfNotCancelled`(관리자 상태변경용 원자적 취소)이 `status <> 'CANCELLED'`만 조건으로 걸어서, 이미 배송이 끝난(DELIVERED) 주문도 관리자가 상태를 CANCELLED로 바꾸면 그대로 재고복구+토스 전액환불이 자동 실행됐음(다른 방향에서 버그를 찾다가 발견). 반품 승인 절차나 배송비 차감 같은 구분 없이 배송완료 주문이 결제 전 상태와 똑같이 취급된 것 — 정책 결정 필요 사항으로 보고한 뒤, "DELIVERED는 관리자 취소 API 자체를 거부한다(반품/환불은 별도 절차)"로 결정됨.
+- **해결**: `OrderService.doUpdateOrderStatus`에서 CANCELLED로 전이를 시도하기 전, 주문 상태가 DELIVERED면 명확한 메시지로 먼저 거부. `OrderRepository.cancelIfNotCancelled`의 WHERE절에도 `AND o.status <> 'DELIVERED'`를 추가해 그 사이의 TOCTOU(사전 체크 통과 직후 배송완료로 바뀌는 좁은 레이스)까지 방어.
+- **교차검증에서 확인한 것**: 회원 본인 취소(`cancelOrder`)는 애초에 `status='PAID'`일 때만 허용해 DELIVERED와 무관함을 재확인, 방치된 PENDING 자동만료(`expireStalePendingOrder`)도 PENDING 전용이라 무관함을 확인 — 이번 변경이 영향을 주는 경로는 관리자 상태변경(`updateOrderStatus`) 하나뿐.
+- **검증**: 새 유닛 테스트(`OrderServiceDeliveredCancelTest`, Mockito로 `OrderRepository` 등을 모킹 — 실제 DB 없음)로 DELIVERED 주문은 거부되고 `cancelIfNotCancelled`가 전혀 호출되지 않는 것, DELIVERED가 아닌 주문(PAID)은 평소처럼 정상 취소되는 것 — 2개 케이스 모두 통과. 배포(서버 중지 → 빌드 → 재시작) 후 운영 환경 정상(HTTP 200), 재기동 로그에 에러 없음 확인.
+
 ## 빌드 및 배포
 
 ```bash
