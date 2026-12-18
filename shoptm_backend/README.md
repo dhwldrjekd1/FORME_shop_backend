@@ -842,6 +842,12 @@ src/main/java/com/forme/shop/
 - **교차검증에서 확인한 것**: 회원 본인 취소(`cancelOrder`)는 애초에 `status='PAID'`일 때만 허용해 DELIVERED와 무관함을 재확인, 방치된 PENDING 자동만료(`expireStalePendingOrder`)도 PENDING 전용이라 무관함을 확인 — 이번 변경이 영향을 주는 경로는 관리자 상태변경(`updateOrderStatus`) 하나뿐.
 - **검증**: 새 유닛 테스트(`OrderServiceDeliveredCancelTest`, Mockito로 `OrderRepository` 등을 모킹 — 실제 DB 없음)로 DELIVERED 주문은 거부되고 `cancelIfNotCancelled`가 전혀 호출되지 않는 것, DELIVERED가 아닌 주문(PAID)은 평소처럼 정상 취소되는 것 — 2개 케이스 모두 통과. 배포(서버 중지 → 빌드 → 재시작) 후 운영 환경 정상(HTTP 200), 재기동 로그에 에러 없음 확인.
 
+### 상품 등록/수정 DTO에 컬럼 길이 검증이 없어 관리자 입력으로도 500이 노출될 수 있었음 (2026.12.18)
+- **문제**: `ProductRequestDto`의 `name`(길이 제한 없음, `@NotBlank`만), `size`/`gender`/`brand`/`colorName`/`colorHex`/`imageUrl`/`imageUrls`/`thumbnailUrl`/`curatorImageUrl`은 `Product` 엔티티 컬럼 길이(각 100/50/10/50/50/10/500/2000/500/500)와 대응하는 검증이 전혀 없었음(다른 방향에서 버그를 찾다가 발견). 관리자가 길이를 넘는 값을 입력하면 DB가 거부하는 `DataIntegrityViolationException`이 그대로 500으로 노출됐음 — 장바구니/회원 DTO에서 이미 고쳤던 것과 같은 종류의 문제인데 상품 DTO만 빠져 있었음. 관리자 전용 화면이라 심각도는 낮게 평가됨.
+- **해결**: `name`은 `Create`(`@NotBlank`만)와 `Update`(비공백만 확인하는 `@Pattern`)를 각각 "비공백 + 1~100자"를 하나로 합친 정규식(`(?sU)(?=^.{0,100}\z).*\S.*`)으로 교체해 `MemberRequestDto.Register.name`과 동일하게 위반이 필드당 항상 1개만 나오도록 함. 나머지 선택 입력 필드들은 다른 애노테이션과 겹치지 않아 `@Size(max=N)`만 컬럼 길이에 맞춰 추가.
+- **교차검증에서 확인한 것**: 길이 숫자 전부 `Product` 엔티티 컬럼 길이와 정확히 일치함을 재확인. `Update.curatorImageUrl`에 검증이 없는 건 누락이 아니라 그 필드가 별도 엔드포인트(`PATCH /admin/products/{id}/recommend`)에서 DTO를 거치지 않고 처리되기 때문임을 확인. 새로 추가한 `@Size`들이 같은 필드의 다른 애노테이션과 겹쳐 `GlobalExceptionHandler`의 필드별 에러 HashMap을 덮어쓸 위험이 없음을 확인. 프론트(AdminProducts.vue)가 이 한도에 걸릴 값을 보내는 경로가 없어 회귀 위험 없음을 확인.
+- **검증**: `ProductRequestDtoValidationTest`에 길이 경계 케이스(상품명 101자 거부/100자 통과, 사이즈·성별·브랜드·색상 초과 거부, 이미지 URL류 초과 거부, Update 전체 미입력 시 통과) 8개 테스트 추가, 전부 통과. 배포(서버 중지 → 빌드 → 재시작) 후 운영 환경 정상(HTTP 200), 재기동 로그에 에러 없음 확인.
+
 ## 빌드 및 배포
 
 ```bash

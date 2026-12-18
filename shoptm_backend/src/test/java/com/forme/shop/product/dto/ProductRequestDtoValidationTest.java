@@ -82,4 +82,86 @@ class ProductRequestDtoValidationTest {
         Set<ConstraintViolation<ProductRequestDto.SizeStock>> violations = validator.validate(sizeStock);
         assertTrue(violations.stream().anyMatch(v -> "stock".equals(v.getPropertyPath().toString())));
     }
+
+    // Product 컬럼 길이(name 100 / size 50 / gender 10 / brand 50 / colorName 50 / colorHex 10 /
+    // imageUrl 500 / imageUrls 2000)를 넘는 값을 DTO 단계에서 거부하는지 검증 — 없으면 DB가
+    // 거부하는 DataIntegrityViolationException이 그대로 500으로 노출된다.
+
+    @Test
+    void Create_이름이_컬럼길이를_넘으면_거부된다() {
+        var dto = new ProductRequestDto.Create();
+        dto.setName("가".repeat(101));
+        dto.setPrice(1000);
+        dto.setStock(1);
+        Set<ConstraintViolation<ProductRequestDto.Create>> violations = validator.validate(dto);
+        assertTrue(violations.stream().anyMatch(v -> "name".equals(v.getPropertyPath().toString())));
+    }
+
+    @Test
+    void Create_이름이_정확히_컬럼길이면_통과한다() {
+        var dto = new ProductRequestDto.Create();
+        dto.setName("가".repeat(100));
+        dto.setPrice(1000);
+        dto.setStock(1);
+        Set<ConstraintViolation<ProductRequestDto.Create>> violations = validator.validate(dto);
+        assertTrue(violations.stream().noneMatch(v -> "name".equals(v.getPropertyPath().toString())));
+    }
+
+    @Test
+    void Update_이름이_컬럼길이를_넘으면_거부된다() {
+        var dto = new ProductRequestDto.Update();
+        dto.setName("가".repeat(101));
+        Set<ConstraintViolation<ProductRequestDto.Update>> violations = validator.validate(dto);
+        assertTrue(violations.stream().anyMatch(v -> "name".equals(v.getPropertyPath().toString())));
+    }
+
+    @Test
+    void Update_이름이_없으면_통과한다() {
+        var dto = new ProductRequestDto.Update();
+        Set<ConstraintViolation<ProductRequestDto.Update>> violations = validator.validate(dto);
+        assertTrue(violations.stream().noneMatch(v -> "name".equals(v.getPropertyPath().toString())));
+    }
+
+    @Test
+    void Create_사이즈_성별_브랜드_색상이_컬럼길이를_넘으면_거부된다() {
+        var dto = new ProductRequestDto.Create();
+        dto.setName("테스트상품");
+        dto.setPrice(1000);
+        dto.setStock(1);
+        dto.setSize("S".repeat(51));
+        dto.setGender("남".repeat(11));
+        dto.setBrand("B".repeat(51));
+        dto.setColorName("색".repeat(51));
+        dto.setColorHex("#".repeat(11));
+        Set<ConstraintViolation<ProductRequestDto.Create>> violations = validator.validate(dto);
+        assertTrue(violations.stream().anyMatch(v -> "size".equals(v.getPropertyPath().toString())));
+        assertTrue(violations.stream().anyMatch(v -> "gender".equals(v.getPropertyPath().toString())));
+        assertTrue(violations.stream().anyMatch(v -> "brand".equals(v.getPropertyPath().toString())));
+        assertTrue(violations.stream().anyMatch(v -> "colorName".equals(v.getPropertyPath().toString())));
+        assertTrue(violations.stream().anyMatch(v -> "colorHex".equals(v.getPropertyPath().toString())));
+    }
+
+    @Test
+    void Create_이미지URL이_컬럼길이를_넘으면_거부된다() {
+        var dto = new ProductRequestDto.Create();
+        dto.setName("테스트상품");
+        dto.setPrice(1000);
+        dto.setStock(1);
+        dto.setImageUrl("a".repeat(501));
+        dto.setImageUrls("a".repeat(2001));
+        dto.setThumbnailUrl("a".repeat(501));
+        dto.setCuratorImageUrl("a".repeat(501));
+        Set<ConstraintViolation<ProductRequestDto.Create>> violations = validator.validate(dto);
+        assertTrue(violations.stream().anyMatch(v -> "imageUrl".equals(v.getPropertyPath().toString())));
+        assertTrue(violations.stream().anyMatch(v -> "imageUrls".equals(v.getPropertyPath().toString())));
+        assertTrue(violations.stream().anyMatch(v -> "thumbnailUrl".equals(v.getPropertyPath().toString())));
+        assertTrue(violations.stream().anyMatch(v -> "curatorImageUrl".equals(v.getPropertyPath().toString())));
+    }
+
+    @Test
+    void Update_사이즈_성별_브랜드_색상_이미지URL이_없으면_통과한다() {
+        var dto = new ProductRequestDto.Update();
+        Set<ConstraintViolation<ProductRequestDto.Update>> violations = validator.validate(dto);
+        assertTrue(violations.isEmpty());
+    }
 }

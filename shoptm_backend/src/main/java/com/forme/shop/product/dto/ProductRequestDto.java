@@ -3,9 +3,9 @@ package com.forme.shop.product.dto;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
-import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
+import jakarta.validation.constraints.Size;
 import lombok.Getter;
 import lombok.Setter;
 
@@ -45,7 +45,12 @@ public class ProductRequestDto {
 
         private Long id;             // 상품 ID (직접 지정, null이면 자동생성)
 
-        @NotBlank(message = "상품명을 입력해주세요.")
+        // Product.name 컬럼 길이(100)와 맞춤 — 없으면 DB가 거부하는
+        // DataIntegrityViolationException이 그대로 500으로 노출됨(다른 방향에서 버그를 찾다가
+        // 발견). @NotBlank와 @Size를 따로 두면 공백만 101자처럼 둘 다 동시에 실패하는 입력에서
+        // GlobalExceptionHandler가 필드별 에러를 HashMap에 담다가 한쪽 메시지를 덮어써버리는
+        // 문제가 있어(MemberRequestDto.Register.name과 동일한 이유), 하나의 정규식으로 합친다.
+        @Pattern(regexp = "(?sU)(?=^.{0,100}\\z).*\\S.*", message = "상품명을 1~100자로 입력해주세요.")
         private String name;
 
         private String description;  // 선택 입력
@@ -73,8 +78,17 @@ public class ProductRequestDto {
         // 걸려 상품 등록/수정 요청 자체가 400으로 전부 실패한다. 실제로 쓰이진 않아도 지우면
         // 안 되는 필드(죽은 코드 정리 중 교차검증에서 발견).
         private String category;     // 선택 입력 (미사용 — categoryId로 대체됨)
+
+        // Product.size/gender/brand 컬럼 길이(각 50/10/50)와 맞춤 — 없으면 DB가 거부하는
+        // DataIntegrityViolationException이 그대로 500으로 노출됨(다른 방향에서 버그를 찾다가
+        // 발견). 전부 선택 입력이라 @Size만으로 충분 — null은 통과, 초과 길이만 걸러낸다.
+        @Size(max = 50, message = "사이즈는 50자 이하여야 합니다.")
         private String size;         // 사이즈 (S, M, L, XL, FREE 등)
+
+        @Size(max = 10, message = "성별은 10자 이하여야 합니다.")
         private String gender;       // 성별 (남성, 여성, 공용)
+
+        @Size(max = 50, message = "브랜드는 50자 이하여야 합니다.")
         private String brand;        // 브랜드 (BEANPOLE, CARHARTT 등)
 
         // price/stock과 달리 상하한이 없어서, 100을 넘는 값(예: 150)을 넣으면
@@ -88,11 +102,23 @@ public class ProductRequestDto {
         @Min(value = 0, message = "할인 전 가격은 0원 이상이어야 합니다.")
         @Max(value = MAX_PRICE, message = "할인 전 가격은 1억원 이하여야 합니다.")
         private Integer originalPrice;  // 할인 전 가격
+        // 아래 image* 필드들도 size/gender/brand와 같은 이유로 Product 컬럼 길이(각 500/2000/500/500)에 맞춤.
+        @Size(max = 500, message = "이미지 URL은 500자 이하여야 합니다.")
         private String imageUrl;        // 서버 이미지 URL (직접 지정)
+
+        @Size(max = 2000, message = "이미지 URL 목록은 2000자 이하여야 합니다.")
         private String imageUrls;       // 서버 다중 이미지 URL (콤마 구분)
+
+        @Size(max = 500, message = "썸네일 URL은 500자 이하여야 합니다.")
         private String thumbnailUrl;    // 썸네일 이미지 URL
+
+        @Size(max = 500, message = "큐레이터 이미지 URL은 500자 이하여야 합니다.")
         private String curatorImageUrl; // 큐레이터 노출 이미지 URL (등록 시 직접 지정)
+
+        @Size(max = 50, message = "색상 이름은 50자 이하여야 합니다.")
         private String colorName;
+
+        @Size(max = 10, message = "색상 코드는 10자 이하여야 합니다.")
         private String colorHex;
         private String features;        // 줄바꿈 구분
         private String composition;     // 줄바꿈 구분
@@ -113,7 +139,8 @@ public class ProductRequestDto {
     public static class Update {
         private Long categoryId;
 
-        @Pattern(regexp = "(?sU).*\\S.*", message = "상품명을 입력해주세요.")
+        // Create.name과 동일한 이유로 길이 제한을 같은 정규식에 합침 (Product.name 컬럼 길이 100).
+        @Pattern(regexp = "(?sU)(?=^.{0,100}\\z).*\\S.*", message = "상품명을 1~100자로 입력해주세요.")
         private String name;
 
         private String description;
@@ -129,8 +156,14 @@ public class ProductRequestDto {
         // Create.category와 동일한 이유로 유지 — 프론트가 수정 요청에도 이 키를 그대로 실어
         // 보내므로, 미사용이어도 지우면 Jackson이 모르는 필드로 걸려 요청 전체가 400으로 실패함.
         private String category;     // 선택 입력 (미사용 — categoryId로 대체됨)
+
+        @Size(max = 50, message = "사이즈는 50자 이하여야 합니다.")
         private String size;
+
+        @Size(max = 10, message = "성별은 10자 이하여야 합니다.")
         private String gender;
+
+        @Size(max = 50, message = "브랜드는 50자 이하여야 합니다.")
         private String brand;
 
         @Min(value = 0, message = "할인율은 0 이상이어야 합니다.")
@@ -140,7 +173,11 @@ public class ProductRequestDto {
         @Min(value = 0, message = "할인 전 가격은 0원 이상이어야 합니다.")
         @Max(value = MAX_PRICE, message = "할인 전 가격은 1억원 이하여야 합니다.")
         private Integer originalPrice;
+
+        @Size(max = 500, message = "이미지 URL은 500자 이하여야 합니다.")
         private String imageUrl;
+
+        @Size(max = 2000, message = "이미지 URL 목록은 2000자 이하여야 합니다.")
         private String imageUrls;
 
         // 이미지 수정 화면이 기존 이미지(URL)와 이번에 새로 올리는 파일(images 파트)을 한
@@ -157,8 +194,13 @@ public class ProductRequestDto {
         // 이미지 탭 등) 아래에서 예전 방식(교체)으로 자연히 돌아간다.
         private java.util.List<String> imageOrder;
 
+        @Size(max = 500, message = "썸네일 URL은 500자 이하여야 합니다.")
         private String thumbnailUrl;
+
+        @Size(max = 50, message = "색상 이름은 50자 이하여야 합니다.")
         private String colorName;
+
+        @Size(max = 10, message = "색상 코드는 10자 이하여야 합니다.")
         private String colorHex;
         private String features;
         private String composition;
